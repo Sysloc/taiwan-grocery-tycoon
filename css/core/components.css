@@ -1339,6 +1339,27 @@
 }
 
 /* ==================== 福兔 AI Assistant Slide-Over Drawer (Desktop 380px x 100dvh, Mobile 78dvh Bottom Sheet) ==================== */
+#futu-drawer-root {
+  pointer-events: none;
+}
+
+#futu-drawer-root:not(.is-open) {
+  visibility: hidden;
+  pointer-events: none;
+}
+
+#futu-drawer-root.is-open {
+  visibility: visible;
+  pointer-events: auto;
+}
+
+.proficiency-option-btn {
+  width: 100%;
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
 .futu-drawer-backdrop {
   position: fixed;
   inset: 0;
@@ -1692,4 +1713,71 @@
   font-size: 14px !important;
   min-height: 40px;
   flex-shrink: 0;
+}
+
+/* ==================== Cloud Save Sync Collapsible Card (Settings Modal) ==================== */
+.cloud-sync-details {
+  padding: 10px 12px;
+  background: #F0F9FF;
+  border-color: #0284C7;
+}
+
+.cloud-sync-summary {
+  cursor: pointer;
+  font-size: 13.5px;
+  font-weight: 900;
+  color: #0369A1;
+  list-style: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.cloud-sync-code-row,
+.cloud-sync-link-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.cloud-sync-code-pill {
+  flex: 1;
+  min-width: 0;
+  padding: 6px 10px;
+  border-radius: 10px;
+  border: 2px dashed #0284C7;
+  background: #FFFDF7;
+  color: #1F1108;
+  font-size: 13.5px;
+  font-weight: 900;
+  letter-spacing: 0.04em;
+  text-align: center;
+  user-select: all;
+  -webkit-user-select: all;
+}
+
+.cloud-sync-input {
+  flex: 1;
+  min-width: 0;
+  padding: 7px 10px;
+  border-radius: 10px;
+  border: 2px solid var(--ink-outline);
+  background: #FFFDF7;
+  color: #1F1108;
+  font-size: 13px;
+  text-transform: uppercase;
+}
+
+.cloud-sync-compact-btn {
+  padding: 7px 11px !important;
+  font-size: 12.5px !important;
+  flex-shrink: 0;
+}
+
+.cloud-sync-confirm-box {
+  padding: 9px 11px;
+  border-radius: 12px;
+  border: 2px solid #D97706;
+  background: #FEF3C7;
 }

@@ -55,6 +55,7 @@ class SoundEngine {
     isProcessingSpeechQueue = false;
     speechQueueGen = 0;
     mobileAudioUnlocked = false;
+    userGestureUnlocked = false;
     constructor() {
         if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
             this.loadVoices();
@@ -63,14 +64,31 @@ class SoundEngine {
             };
         }
     }
-    unlockMobileAudio() {
-        if (this.mobileAudioUnlocked || typeof window === 'undefined')
+    unlockMobileAudio(event = null) {
+        if (typeof window === 'undefined')
             return;
+        if (event && event.isTrusted === false)
+            return;
+        this.userGestureUnlocked = true;
+        if (this.mobileAudioUnlocked) {
+            if (this.ctx && this.ctx.state === 'suspended') {
+                this.ctx.resume().then(() => {
+                    if (this.bgmStarted && !this.bgmPaused && !this.muted && this.bgmVolume > 0.01 && this.bgmTimer === null) {
+                        this.startBGM();
+                    }
+                }).catch(() => { });
+            }
+            return;
+        }
         this.mobileAudioUnlocked = true;
         try {
-            const ctx = this.ensureContext();
+            const ctx = this.ensureContext(true);
             if (ctx && ctx.state === 'suspended') {
-                ctx.resume().catch(() => { });
+                ctx.resume().then(() => {
+                    if (this.bgmStarted && !this.bgmPaused && !this.muted && this.bgmVolume > 0.01 && this.bgmTimer === null) {
+                        this.startBGM();
+                    }
+                }).catch(() => { });
             }
         }
         catch {
@@ -91,12 +109,18 @@ class SoundEngine {
     initMobileAudioUnlock() {
         if (typeof window === 'undefined' || this.mobileAudioUnlocked)
             return;
-        const onGesture = () => {
-            this.unlockMobileAudio();
-            this.unlockAndStartBGM();
+        const onGesture = (e) => {
+            if (e && e.isTrusted === false)
+                return;
+            this.unlockMobileAudio(e);
+            this.unlockAndStartBGM(e);
+            window.removeEventListener('pointerdown', onGesture, true);
+            window.removeEventListener('touchstart', onGesture, true);
+            window.removeEventListener('keydown', onGesture, true);
         };
-        window.addEventListener('pointerdown', onGesture, { once: true, passive: true });
-        window.addEventListener('touchstart', onGesture, { once: true, passive: true });
+        window.addEventListener('pointerdown', onGesture, { capture: true, passive: true });
+        window.addEventListener('touchstart', onGesture, { capture: true, passive: true });
+        window.addEventListener('keydown', onGesture, { capture: true, passive: true });
     }
     loadVoices() {
         if (typeof window === 'undefined' || !('speechSynthesis' in window))
@@ -104,10 +128,14 @@ class SoundEngine {
         this.cachedVoices = window.speechSynthesis.getVoices();
         return this.cachedVoices;
     }
-    ensureContext() {
+    ensureContext(allowCreate = false) {
         if (typeof window === 'undefined')
             return null;
+        if (!this.userGestureUnlocked)
+            return null;
         if (!this.ctx) {
+            if (!allowCreate)
+                return null;
             const Ctor = window.AudioContext ||
                 window.webkitAudioContext;
             if (Ctor) {
@@ -120,7 +148,7 @@ class SoundEngine {
                 this.sfxGain.connect(this.ctx.destination);
             }
         }
-        if (this.ctx && this.ctx.state === 'suspended') {
+        if (this.ctx && this.ctx.state === 'suspended' && allowCreate) {
             this.ctx.resume().catch(() => { });
         }
         return this.ctx;
@@ -184,22 +212,36 @@ class SoundEngine {
             this.startBGM();
         }
     }
-    unlockAndStartBGM() {
-        this.ensureContext();
+    unlockAndStartBGM(event = null) {
+        if (event && event.isTrusted === false)
+            return;
+        this.userGestureUnlocked = true;
+        const ctx = this.ensureContext(true);
         this.bgmStarted = true;
-        if (!this.muted && this.bgmVolume > 0.01 && !this.bgmPaused) {
+        if (!ctx || this.muted || this.bgmVolume <= 0.01 || this.bgmPaused)
+            return;
+        if (ctx.state === 'running') {
             this.startBGM();
+        }
+        else if (ctx.state === 'suspended') {
+            ctx.resume().then(() => {
+                if (this.ctx?.state === 'running' && this.bgmStarted && !this.bgmPaused && !this.muted && this.bgmVolume > 0.01 && this.bgmTimer === null) {
+                    this.startBGM();
+                }
+            }).catch(() => { });
         }
     }
     startBGM() {
-        if (this.bgmTimer !== null || this.muted || this.bgmVolume <= 0.01 || this.bgmPaused)
+        if (this.bgmTimer !== null || this.muted || this.bgmVolume <= 0.01 || this.bgmPaused || !this.userGestureUnlocked)
             return;
-        const ctx = this.ensureContext();
-        if (!ctx)
+        const ctx = this.ensureContext(false);
+        if (!ctx || ctx.state !== 'running')
             return;
         this.bgmStarted = true;
         const tick = () => {
             if (this.muted || this.bgmPaused || this.bgmVolume <= 0.01)
+                return;
+            if (!this.ctx || this.ctx.state !== 'running')
                 return;
             const pos = this.stepIdx % LOFI_MELODY_64.length;
             this.stepIdx += 1;
@@ -240,8 +282,8 @@ class SoundEngine {
         }
     }
     playWarmPad(freq, duration, peakGain, delaySec = 0) {
-        const ctx = this.ensureContext();
-        if (!ctx || peakGain <= 0.0005)
+        const ctx = this.ensureContext(false);
+        if (!ctx || ctx.state !== 'running' || peakGain <= 0.0005)
             return;
         try {
             const now = ctx.currentTime + delaySec;
@@ -266,8 +308,8 @@ class SoundEngine {
         }
     }
     playRhodesNote(freq, duration, peakGain) {
-        const ctx = this.ensureContext();
-        if (!ctx || peakGain <= 0.0005)
+        const ctx = this.ensureContext(false);
+        if (!ctx || ctx.state !== 'running' || peakGain <= 0.0005)
             return;
         try {
             const now = ctx.currentTime;
@@ -303,8 +345,8 @@ class SoundEngine {
         }
     }
     playTone(freq, startOffset, duration, wave, gainLevel, endFreq) {
-        const ctx = this.ensureContext();
-        if (!ctx || gainLevel <= 0.0005)
+        const ctx = this.ensureContext(false);
+        if (!ctx || ctx.state !== 'running' || gainLevel <= 0.0005)
             return;
         try {
             const now = ctx.currentTime + startOffset;
@@ -330,8 +372,8 @@ class SoundEngine {
     playDoorChime() {
         if (this.muted || this.sfxVolume <= 0.01)
             return;
-        const ctx = this.ensureContext();
-        if (!ctx)
+        const ctx = this.ensureContext(false);
+        if (!ctx || ctx.state !== 'running')
             return;
         try {
             // Warm two-tone convenience store door chime (E5 -> C5) with bell/marimba harmonic decay (~0.45s)

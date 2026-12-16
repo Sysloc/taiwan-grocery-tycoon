@@ -4,3 +4,7 @@ pages_build_output_dir = "dist"
 
 [ai]
 binding = "AI"
+
+[[kv_namespaces]]
+binding = "SAVE_SYNC_KV"
+id = "e1d3e7e17fda4c3eac2371e4b6481753"

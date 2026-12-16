@@ -2,6 +2,8 @@
 // 3-Tier Zero-Cost Failover: Tier 1 Gemini Free API -> Tier 2 Cloudflare Workers AI (env.AI) -> Tier 3 Offline Fallback
 
 const MAX_PAYLOAD_BYTES = 16 * 1024;
+const TIER1_TIMEOUT_MS = 15000;
+const TIER2_TIMEOUT_MS = 15000;
 const DEFAULT_GEMINI_MODEL = 'gemini-3.5-flash-lite';
 const DEFAULT_CF_AI_MODEL = '@cf/qwen/qwen3.8-27b';
 const SECONDARY_CF_AI_MODEL = '@cf/zai-org/glm-4.7-flash';
@@ -144,17 +146,45 @@ export function sanitizeTier1Error(err, secretKey = '') {
   return msg.slice(0, 220) || 'Tier 1 unavailable';
 }
 
-async function fetchWithTimeout(url, options = {}, timeoutMs = 14000) {
+async function fetchWithTimeout(url, options = {}, timeoutMs = TIER1_TIMEOUT_MS) {
   const controller = new AbortController();
+  const startedAt = Date.now();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
     return await fetch(url, { ...options, signal: controller.signal });
+  } catch (err) {
+    const elapsedMs = Date.now() - startedAt;
+    if (err?.name === 'AbortError' || /aborted/i.test(String(err?.message || ''))) {
+      const timeoutErr = new Error(`Timeout after ${elapsedMs}ms (limit ${timeoutMs}ms)`);
+      timeoutErr.name = 'AbortError';
+      timeoutErr.elapsedMs = elapsedMs;
+      throw timeoutErr;
+    }
+    throw err;
   } finally {
     clearTimeout(timer);
   }
 }
 
+function withTimeout(promise, timeoutMs, label = 'Operation') {
+  const startedAt = Date.now();
+  let timer = null;
+  const timeoutPromise = new Promise((_, reject) => {
+    timer = setTimeout(() => {
+      const elapsedMs = Date.now() - startedAt;
+      const err = new Error(`${label} timeout after ${elapsedMs}ms (limit ${timeoutMs}ms)`);
+      err.name = 'AbortError';
+      err.elapsedMs = elapsedMs;
+      reject(err);
+    }, timeoutMs);
+  });
+  return Promise.race([promise, timeoutPromise]).finally(() => {
+    if (timer !== null) clearTimeout(timer);
+  });
+}
+
 async function callTier1Gemini({ apiKey, model, userPayload }) {
+  const startedAt = Date.now();
   const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
   const resp = await fetchWithTimeout(
     endpoint,
@@ -180,10 +210,11 @@ async function callTier1Gemini({ apiKey, model, userPayload }) {
         },
       }),
     },
-    14000
+    TIER1_TIMEOUT_MS
   );
 
   if (!resp.ok) {
+    const elapsedMs = Date.now() - startedAt;
     let reason = resp.statusText || 'Request failed';
     try {
       const errBody = await resp.text();
@@ -197,8 +228,9 @@ async function callTier1Gemini({ apiKey, model, userPayload }) {
     } catch {
       // ignore body read error
     }
-    const err = new Error(`HTTP ${resp.status} (${model}): ${reason}`);
+    const err = new Error(`HTTP ${resp.status} (${model}, ${elapsedMs}ms): ${reason}`);
     err.status = resp.status;
+    err.elapsedMs = elapsedMs;
     throw err;
   }
 
@@ -206,28 +238,35 @@ async function callTier1Gemini({ apiKey, model, userPayload }) {
   const candidate = json?.candidates?.[0];
   const finishReason = candidate?.finishReason || '';
   const parts = Array.isArray(candidate?.content?.parts) ? candidate.content.parts : [];
-  // Exclude Gemini 2.5 thinking parts (thought: true) so JSON output is never polluted
+  // Exclude Gemini 2.5/3.x thinking parts (thought: true) so JSON output is never polluted
   const textParts = parts.filter((p) => !p?.thought && typeof p?.text === 'string').map((p) => p.text);
   const rawText = (textParts.length > 0 ? textParts : parts.map((p) => p?.text || '')).join('').trim();
 
   const parsed = extractJsonFromText(rawText);
   if (!parsed || typeof parsed !== 'object') {
-    throw new Error(
-      `Invalid JSON from Gemini (${model}, finishReason=${finishReason || 'unknown'})`
+    const elapsedMs = Date.now() - startedAt;
+    const err = new Error(
+      `Invalid JSON from Gemini (${model}, ${elapsedMs}ms, finishReason=${finishReason || 'unknown'})`
     );
+    err.elapsedMs = elapsedMs;
+    throw err;
   }
   return parsed;
 }
 
 async function callTier2WorkersAi({ aiBinding, model, userPayload }) {
-  const result = await aiBinding.run(model, {
-    messages: [
-      { role: 'system', content: FUTU_SYSTEM_INSTRUCTION },
-      { role: 'user', content: JSON.stringify(userPayload) },
-    ],
-    max_tokens: 1536,
-    temperature: 0.35,
-  });
+  const result = await withTimeout(
+    aiBinding.run(model, {
+      messages: [
+        { role: 'system', content: FUTU_SYSTEM_INSTRUCTION },
+        { role: 'user', content: JSON.stringify(userPayload) },
+      ],
+      max_tokens: 1536,
+      temperature: 0.35,
+    }),
+    TIER2_TIMEOUT_MS,
+    `Workers AI (${model})`
+  );
 
   const raw =
     result?.response ??
@@ -276,7 +315,9 @@ export async function onRequestPost({ request, env }) {
     const geminiModel = String(env?.GEMINI_MODEL || DEFAULT_GEMINI_MODEL).trim() || DEFAULT_GEMINI_MODEL;
 
     let tier1Error = '';
+    let tier1Ms = null;
     if (geminiKey) {
+      const t1Start = Date.now();
       try {
         const data = await callTier1Gemini({
           apiKey: geminiKey,
@@ -291,7 +332,12 @@ export async function onRequestPost({ request, env }) {
           data,
         });
       } catch (err) {
-        tier1Error = sanitizeTier1Error(err, geminiKey);
+        tier1Ms = Number.isFinite(err?.elapsedMs) ? err.elapsedMs : Date.now() - t1Start;
+        const isAbort = err?.name === 'AbortError' || /aborted|timeout/i.test(String(err?.message || ''));
+        const enrichedErr = isAbort
+          ? `Timeout after ${tier1Ms}ms (limit ${TIER1_TIMEOUT_MS}ms, ${geminiModel})`
+          : err;
+        tier1Error = sanitizeTier1Error(enrichedErr, geminiKey);
       }
     }
 
@@ -313,6 +359,7 @@ export async function onRequestPost({ request, env }) {
             data,
           };
           if (tier1Error) respPayload.tier1Error = tier1Error;
+          if (tier1Ms !== null) respPayload.tier1Ms = tier1Ms;
           return jsonResp(respPayload);
         } catch {
           // Try secondary Workers AI model or fall through cleanly to Tier 3 (Offline Fallback)
@@ -326,6 +373,7 @@ export async function onRequestPost({ request, env }) {
       mode: 'offline_fallback',
     };
     if (tier1Error) fallbackPayload.tier1Error = tier1Error;
+    if (tier1Ms !== null) fallbackPayload.tier1Ms = tier1Ms;
     return jsonResp(fallbackPayload);
   } catch {
     return jsonResp({

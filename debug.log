@@ -14,3 +14,20 @@
 [1216/225224.100:WARNING:net\dns\dns_config_service_win.cc:607] Failed to read DnsConfig.
 [1216/225225.527:ERROR:gpu\command_buffer\service\shared_image\shared_image_manager.cc:446] SharedImageManager::ProduceMemory: Trying to Produce a Memory representation from a non-existent mailbox.
 [1216/225225.563:ERROR:gpu\command_buffer\service\shared_image\shared_image_manager.cc:446] SharedImageManager::ProduceMemory: Trying to Produce a Memory representation from a non-existent mailbox.
+[1216/230818.320:WARNING:net\dns\dns_config_service_win.cc:607] Failed to read DnsConfig.
+[1216/230823.324:WARNING:net\dns\dns_config_service_win.cc:607] Failed to read DnsConfig.
+[1216/230833.332:WARNING:net\dns\dns_config_service_win.cc:607] Failed to read DnsConfig.
+[1216/230853.365:WARNING:net\dns\dns_config_service_win.cc:607] Failed to read DnsConfig.
+[1216/231350.427:WARNING:net\dns\dns_config_service_win.cc:607] Failed to read DnsConfig.
+[1216/231355.441:WARNING:net\dns\dns_config_service_win.cc:607] Failed to read DnsConfig.
+[1216/231405.451:WARNING:net\dns\dns_config_service_win.cc:607] Failed to read DnsConfig.
+[1216/231425.454:WARNING:net\dns\dns_config_service_win.cc:607] Failed to read DnsConfig.
+[1216/231428.200:ERROR:gpu\command_buffer\service\shared_image\shared_image_manager.cc:446] SharedImageManager::ProduceMemory: Trying to Produce a Memory representation from a non-existent mailbox.
+[1216/232013.150:WARNING:net\dns\dns_config_service_win.cc:607] Failed to read DnsConfig.
+[1216/232018.156:WARNING:net\dns\dns_config_service_win.cc:607] Failed to read DnsConfig.
+[1216/232028.171:WARNING:net\dns\dns_config_service_win.cc:607] Failed to read DnsConfig.
+[1216/232048.188:WARNING:net\dns\dns_config_service_win.cc:607] Failed to read DnsConfig.
+[1216/232142.248:WARNING:net\dns\dns_config_service_win.cc:607] Failed to read DnsConfig.
+[1216/232147.270:WARNING:net\dns\dns_config_service_win.cc:607] Failed to read DnsConfig.
+[1216/232157.285:WARNING:net\dns\dns_config_service_win.cc:607] Failed to read DnsConfig.
+[1216/232217.297:WARNING:net\dns\dns_config_service_win.cc:607] Failed to read DnsConfig.

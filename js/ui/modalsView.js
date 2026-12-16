@@ -21,6 +21,19 @@ import {
 } from '../data/narrative.js';
 import { SEASONAL_LUCKY_CHARMS } from '../data/quests.js';
 import { VOCAB_MAP } from '../data/vocabulary.js';
+import {
+  generateSyncCode,
+  getAutoSyncOnDayEnd,
+  getLastCloudSyncAt,
+  getLinkedSyncCode,
+  isValidSyncCode,
+  normalizeSyncCode,
+  peekCloudSave,
+  pushCloudSave,
+  setAutoSyncOnDayEnd,
+  setLastCloudSyncAt,
+  setLinkedSyncCode,
+} from '../core/cloudSync.js';
 import { escapeHtml, formatNTD } from '../core/format.js';
 import { clearUserGeminiKey, getUserGeminiKey, setUserGeminiKey } from '../core/futuAgent.js';
 import { exportSaveJson, getIsCloudStaticMode, validateSaveJson } from '../core/localDb.js';
@@ -74,11 +87,17 @@ let currentOpenModalKey = '';
 let draggingSliderId = null;
 let saveIoFeedback = null;
 let byokFeedback = null;
+let cloudSyncFeedback = null;
+let cloudSyncBusy = false;
+let pendingCloudPull = null;
 
 export function clearActiveModalKey() {
   currentOpenModalKey = '';
   draggingSliderId = null;
   byokFeedback = null;
+  cloudSyncFeedback = null;
+  cloudSyncBusy = false;
+  pendingCloudPull = null;
 }
 
 export function resetModalTransientState() {
@@ -91,6 +110,9 @@ export function resetModalTransientState() {
   currentOpenModalKey = '';
   draggingSliderId = null;
   byokFeedback = null;
+  cloudSyncFeedback = null;
+  cloudSyncBusy = false;
+  pendingCloudPull = null;
 }
 
 export function syncOpenModalSaveStatus(container, s = getState()) {
@@ -222,6 +244,128 @@ function renderRenameSlotHtml(s) {
   </div>`;
 }
 
+function formatCloudSyncTime(iso) {
+  if (!iso) return '';
+  try {
+    return new Date(iso).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' });
+  } catch {
+    return '';
+  }
+}
+
+function renderCloudActiveCodeSlotHtml() {
+  const code = getLinkedSyncCode();
+  if (code) {
+    return `
+      <div class="cloud-sync-code-row">
+        <code id="set-cloud-code-display" class="cloud-sync-code-pill">${escapeHtml(code)}</code>
+        <button type="button" data-modal-action="cloud-copy-code" class="btn-3d btn-gold cloud-sync-compact-btn">📋 Sao chép</button>
+      </div>
+    `;
+  }
+  return `
+    <button type="button" data-modal-action="cloud-generate-code" class="btn-3d btn-gold" style="width:100%;padding:8px 12px;font-size:13.5px;">
+      ✨ Tạo mã đồng bộ mới
+    </button>
+  `;
+}
+
+function renderCloudPullConfirmSlotHtml(s) {
+  if (!pendingCloudPull) return '';
+  const sum = pendingCloudPull.summary || {};
+  const cloudTime = formatCloudSyncTime(pendingCloudPull.updatedAt);
+  return `
+    <div id="set-cloud-pull-confirm" class="cloud-sync-confirm-box stack-sm">
+      <div style="font-size:12.5px;font-weight:900;color:#92400E;">⚠️ Xác nhận ghi đè dữ liệu trên máy này?</div>
+      <div style="font-size:12px;line-height:1.45;color:#2A180D;">
+        <div>☁️ <strong>Đám mây:</strong> Ngày ${sum.day ?? '?'} · ${escapeHtml(formatNTD(sum.money ?? 0))}${cloudTime ? ` · lưu lúc ${escapeHtml(cloudTime)}` : ''}</div>
+        <div>📱 <strong>Máy này:</strong> Ngày ${s.day} · ${escapeHtml(formatNTD(s.money))}</div>
+      </div>
+      <div class="grid-2" style="gap:6px;">
+        <button type="button" data-modal-action="cloud-pull-confirm" class="btn-3d btn-jade cloud-sync-compact-btn">✓ Ghi đè máy này</button>
+        <button type="button" data-modal-action="cloud-pull-cancel" class="btn-3d btn-cream cloud-sync-compact-btn">Huỷ</button>
+      </div>
+    </div>
+  `;
+}
+
+function getCloudSyncStatusLine() {
+  if (cloudSyncBusy) return { text: '⏳ Đang đồng bộ với đám mây...', color: '#0369A1' };
+  if (cloudSyncFeedback) {
+    return {
+      text: cloudSyncFeedback.text,
+      color: cloudSyncFeedback.ok ? 'var(--accent-jade)' : 'var(--accent-main)',
+    };
+  }
+  const code = getLinkedSyncCode();
+  const lastAt = getLastCloudSyncAt();
+  if (code && lastAt) {
+    return {
+      text: `✅ Đã liên kết · Đồng bộ gần nhất lúc ${formatCloudSyncTime(lastAt)}`,
+      color: 'var(--accent-jade)',
+    };
+  }
+  if (code) {
+    return {
+      text: '🔗 Đã liên kết mã — bấm "Lưu lên mây" để sao lưu tiến trình hiện tại.',
+      color: '#0369A1',
+    };
+  }
+  return {
+    text: 'Tạo mã mới hoặc dán mã FT-XXXX-XXXX-XXXX từ thiết bị khác (không cần tài khoản).',
+    color: '#4A3525',
+  };
+}
+
+function syncOpenCloudSyncUi(container, s) {
+  const code = getLinkedSyncCode();
+  const autoOn = getAutoSyncOnDayEnd();
+
+  const badgeEl = container.querySelector('#set-cloud-sync-badge');
+  if (badgeEl) {
+    badgeEl.textContent = code ? 'Đã liên kết' : 'Tùy chọn';
+  }
+
+  const activeSlot = container.querySelector('#set-cloud-active-slot');
+  if (activeSlot) {
+    const key = code || '__none__';
+    if (activeSlot.dataset.code !== key) {
+      activeSlot.dataset.code = key;
+      activeSlot.innerHTML = renderCloudActiveCodeSlotHtml();
+    }
+  }
+
+  const pushBtn = container.querySelector('[data-modal-action="cloud-push"]');
+  if (pushBtn) pushBtn.disabled = cloudSyncBusy || !code;
+  const pullBtn = container.querySelector('[data-modal-action="cloud-pull-preview"]');
+  if (pullBtn) pullBtn.disabled = cloudSyncBusy;
+
+  const autoBtn = container.querySelector('[data-modal-action="cloud-toggle-auto"]');
+  if (autoBtn) {
+    autoBtn.classList.toggle('btn-jade', autoOn);
+    autoBtn.classList.toggle('btn-cream', !autoOn);
+    autoBtn.textContent = `🔄 Tự động lưu lên mây sau mỗi ngày bán hàng: ${autoOn ? 'Bật' : 'Tắt'}`;
+  }
+
+  const confirmSlot = container.querySelector('#set-cloud-pull-confirm-slot');
+  if (confirmSlot) {
+    const confirmKey = pendingCloudPull
+      ? `${pendingCloudPull.code}:${pendingCloudPull.updatedAt}:${s.day}:${s.money}`
+      : 'none';
+    if (confirmSlot.dataset.state !== confirmKey) {
+      confirmSlot.dataset.state = confirmKey;
+      confirmSlot.innerHTML = renderCloudPullConfirmSlotHtml(s);
+    }
+  }
+
+  const statusEl = container.querySelector('#set-cloud-sync-status');
+  if (statusEl) {
+    const st = getCloudSyncStatusLine();
+    statusEl.textContent = st.text;
+    statusEl.style.color = st.color;
+  }
+}
+
 function renderResetSlotHtml() {
   if (confirmReset) {
     return `<div class="flex-row-between" style="background:var(--accent-main);color:#FFFDF7;padding:8px 12px;border-radius:10px;">
@@ -345,6 +489,7 @@ function syncOpenSettingsModal(container, s) {
     byokBadgeEl.textContent = hasByokKey ? 'Đã lưu' : 'Tùy chọn';
   }
 
+  syncOpenCloudSyncUi(container, s);
   syncOpenModalSaveStatus(container, s);
 }
 
@@ -615,9 +760,9 @@ export function renderModals(container, ui, actions) {
               ${levelOptions
                 .map(
                   (opt) => `
-                <button type="button" data-proficiency="${opt.id}" class="btn-3d" style="background:${opt.bg};border-color:${opt.border};color:#1F1108;flex-direction:column;align-items:flex-start;text-align:left;padding:16px 18px;gap:4px;">
-                  <div style="font-size:20px;line-height:1.2;">${opt.emoji} <span>${opt.title}</span></div>
-                  <div style="font-size:13.5px;color:#4A3525;opacity:0.9;">${opt.sub}</div>
+                <button type="button" data-proficiency="${opt.id}" class="btn-3d proficiency-option-btn" style="background:${opt.bg};border-color:${opt.border};color:#1F1108;flex-direction:column;align-items:flex-start;text-align:left;padding:16px 18px;gap:4px;">
+                  <div style="font-size:20px;line-height:1.2;pointer-events:none;">${opt.emoji} <span>${opt.title}</span></div>
+                  <div style="font-size:13.5px;color:#4A3525;opacity:0.9;pointer-events:none;">${opt.sub}</div>
                 </button>
               `
                 )
@@ -1114,6 +1259,43 @@ export function renderModals(container, ui, actions) {
               </div>
             </details>
 
+            <!-- Collapsible Zero-Login Cloud Save Sync (Điện thoại <-> Máy tính via Cloudflare KV) -->
+            <details id="set-cloud-sync-details" class="retro-card-sm cloud-sync-details">
+              <summary class="cloud-sync-summary">
+                <span>☁️ Đồng bộ đám mây (Điện thoại ↔ Máy tính)</span>
+                <span id="set-cloud-sync-badge" class="badge-pill" style="background:#E0F2FE;color:#0369A1;font-size:11px;padding:1px 8px;">${getLinkedSyncCode() ? 'Đã liên kết' : 'Tùy chọn'}</span>
+              </summary>
+              <div class="stack-sm" style="margin-top:10px;">
+                <div id="set-cloud-active-slot" data-code="${escapeHtml(getLinkedSyncCode() || '__none__')}">
+                  ${renderCloudActiveCodeSlotHtml()}
+                </div>
+                <div class="cloud-sync-link-row">
+                  <input
+                    id="set-cloud-code-input"
+                    type="text"
+                    maxlength="20"
+                    autocomplete="off"
+                    placeholder="Dán mã FT-XXXX-XXXX-XXXX..."
+                    class="cloud-sync-input"
+                  />
+                  <button type="button" data-modal-action="cloud-link-code" class="btn-3d btn-cream cloud-sync-compact-btn">🔗 Liên kết mã</button>
+                </div>
+                <div class="grid-2" style="gap:8px;">
+                  <button type="button" data-modal-action="cloud-push" ${cloudSyncBusy || !getLinkedSyncCode() ? 'disabled' : ''} class="btn-3d btn-jade cloud-sync-compact-btn">⬆️ Lưu lên mây</button>
+                  <button type="button" data-modal-action="cloud-pull-preview" ${cloudSyncBusy ? 'disabled' : ''} class="btn-3d btn-gold cloud-sync-compact-btn">⬇️ Tải từ mây về</button>
+                </div>
+                <div id="set-cloud-pull-confirm-slot" data-state="${pendingCloudPull ? 'open' : 'none'}">
+                  ${renderCloudPullConfirmSlotHtml(s)}
+                </div>
+                <button type="button" data-modal-action="cloud-toggle-auto" class="btn-3d ${getAutoSyncOnDayEnd() ? 'btn-jade' : 'btn-cream'}" style="width:100%;padding:7px 10px;font-size:12.5px;">
+                  🔄 Tự động lưu lên mây sau mỗi ngày bán hàng: ${getAutoSyncOnDayEnd() ? 'Bật' : 'Tắt'}
+                </button>
+                <div id="set-cloud-sync-status" style="font-size:11.5px;font-weight:800;color:${getCloudSyncStatusLine().color};">
+                  ${escapeHtml(getCloudSyncStatusLine().text)}
+                </div>
+              </div>
+            </details>
+
             <!-- Local Disk / Cloud Static Storage, Save Export/Import & Hard Reset -->
             <div class="retro-card-sm stack-sm" style="padding:12px;background:#E6F4EE;border-color:var(--accent-jade);">
               <div id="set-save-status-text" style="font-size:12px;font-weight:900;color:var(--accent-jade);">
@@ -1307,24 +1489,49 @@ export function renderModals(container, ui, actions) {
     };
   }
 
+  // Direct iOS-safe listeners on proficiency option buttons (never blocked by audio/TTS failures)
+  let proficiencyDispatched = false;
+  const triggerProficiencySelection = (lvl) => {
+    if (!lvl || proficiencyDispatched) return;
+    proficiencyDispatched = true;
+    try {
+      soundEngine.playSfx('coin');
+    } catch {
+      // Never block onboarding dismissal if iOS AudioContext is restricted
+    }
+    try {
+      void soundEngine.enqueueSpeech('太好了！我們一起開始吧！', { rate: 0.84, fallbackDurationMs: 1200 });
+    } catch {
+      // Never block onboarding dismissal if iOS SpeechSynthesis throws
+    }
+    actions.onProficiencyPicked?.(lvl);
+  };
+
+  container.querySelectorAll('button[data-proficiency]').forEach((btn) => {
+    btn.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      triggerProficiencySelection(btn.getAttribute('data-proficiency'));
+    });
+  });
+
   container.onclick = (e) => {
     const curS = getState();
-    const profBtn = e.target.closest('[data-proficiency]');
+    const targetEl = e.target instanceof Element ? e.target : e.target?.parentElement;
+    if (!targetEl) return;
+
+    const profBtn = targetEl.closest('button[data-proficiency]');
     if (profBtn) {
-      const lvl = profBtn.getAttribute('data-proficiency');
-      soundEngine.playSfx('coin');
-      void soundEngine.enqueueSpeech('太好了！我們一起開始吧！', { rate: 0.84, fallbackDurationMs: 1200 });
-      actions.onProficiencyPicked?.(lvl);
+      triggerProficiencySelection(profBtn.getAttribute('data-proficiency'));
       return;
     }
 
-    const speakEl = e.target.closest('[data-speak-word]');
+    const speakEl = targetEl.closest('[data-speak-word]');
     if (speakEl) {
       soundEngine.speakChinese(speakEl.getAttribute('data-speak-word'));
       return;
     }
 
-    const themeBtn = e.target.closest('[data-set-theme]');
+    const themeBtn = targetEl.closest('[data-set-theme]');
     if (themeBtn) {
       const tid = themeBtn.getAttribute('data-set-theme');
       setActiveTheme(tid);
@@ -1332,34 +1539,34 @@ export function renderModals(container, ui, actions) {
       return;
     }
 
-    const timeModeBtn = e.target.closest('[data-set-time-mode]');
+    const timeModeBtn = targetEl.closest('[data-set-time-mode]');
     if (timeModeBtn) {
       setTimeMode(timeModeBtn.getAttribute('data-set-time-mode'));
       soundEngine.playSfx('click');
       return;
     }
 
-    const phaseBtn = e.target.closest('[data-set-day-phase]');
+    const phaseBtn = targetEl.closest('[data-set-day-phase]');
     if (phaseBtn) {
       setDayPhase(phaseBtn.getAttribute('data-set-day-phase'), { manual: true });
       soundEngine.playSfx('click');
       return;
     }
 
-    const phBtn = e.target.closest('[data-phonetic]');
+    const phBtn = targetEl.closest('[data-phonetic]');
     if (phBtn) {
       setPhoneticMode(phBtn.getAttribute('data-phonetic'));
       return;
     }
 
-    const nbCatBtn = e.target.closest('[data-nb-cat]');
+    const nbCatBtn = targetEl.closest('[data-nb-cat]');
     if (nbCatBtn) {
       notebookCat = nbCatBtn.getAttribute('data-nb-cat');
       renderModals(container, ui, actions);
       return;
     }
 
-    const nQuiz = e.target.closest('[data-news-quiz]');
+    const nQuiz = targetEl.closest('[data-news-quiz]');
     if (nQuiz && !nQuiz.hasAttribute('disabled')) {
       const [artId, optId] = nQuiz.getAttribute('data-news-quiz').split(':');
       const art = (curS.liveNews?.articles || []).find((a) => a.id === artId);
@@ -1376,7 +1583,7 @@ export function renderModals(container, ui, actions) {
       return;
     }
 
-    const cTab = e.target.closest('[data-creator-tab]');
+    const cTab = targetEl.closest('[data-creator-tab]');
     if (cTab) {
       creatorTab = cTab.getAttribute('data-creator-tab');
       soundEngine.speakChinese(creatorTab === 'appearance' ? '外貌' : creatorTab === 'outfit' ? '服飾' : '配飾');
@@ -1384,7 +1591,7 @@ export function renderModals(container, ui, actions) {
       return;
     }
 
-    const cPick = e.target.closest('[data-creator-pick]');
+    const cPick = targetEl.closest('[data-creator-pick]');
     if (cPick && creatorDraft) {
       const [kind, val] = cPick.getAttribute('data-creator-pick').split(':');
       let optObj = null;
@@ -1421,7 +1628,7 @@ export function renderModals(container, ui, actions) {
       return;
     }
 
-    const act = e.target.closest('[data-modal-action]')?.getAttribute('data-modal-action');
+    const act = targetEl.closest('[data-modal-action]')?.getAttribute('data-modal-action');
     if (!act) return;
 
     if (act === 'resume-pause') actions.onResumePause();
@@ -1532,6 +1739,122 @@ export function renderModals(container, ui, actions) {
       if (inp) inp.value = '';
       byokFeedback = '🧹 Đã xóa khóa Gemini cá nhân khỏi trình duyệt.';
       soundEngine.playSfx('click');
+      syncOpenSettingsModal(container, getState());
+    } else if (act === 'cloud-generate-code') {
+      const nextCode = generateSyncCode();
+      setLinkedSyncCode(nextCode);
+      pendingCloudPull = null;
+      cloudSyncFeedback = { ok: true, text: `✨ Đã tạo mã ${nextCode} — hãy sao chép lại và bấm "Lưu lên mây"!` };
+      soundEngine.playSfx('coin');
+      syncOpenSettingsModal(container, getState());
+    } else if (act === 'cloud-copy-code') {
+      const code = getLinkedSyncCode();
+      if (code) {
+        try {
+          if (navigator.clipboard?.writeText) {
+            void navigator.clipboard.writeText(code).catch(() => {});
+          }
+        } catch {
+          // Ignore clipboard permission errors
+        }
+        cloudSyncFeedback = { ok: true, text: `📋 Đã sao chép mã ${code}!` };
+        soundEngine.playSfx('click');
+        syncOpenSettingsModal(container, getState());
+      }
+    } else if (act === 'cloud-link-code') {
+      const inp = container.querySelector('#set-cloud-code-input');
+      const raw = normalizeSyncCode(inp?.value || '');
+      if (!isValidSyncCode(raw)) {
+        cloudSyncFeedback = { ok: false, text: '⚠️ Mã không hợp lệ — cần đúng dạng FT-XXXX-XXXX-XXXX.' };
+        soundEngine.playSfx('error');
+      } else {
+        setLinkedSyncCode(raw);
+        pendingCloudPull = null;
+        if (inp) inp.value = '';
+        cloudSyncFeedback = { ok: true, text: `🔗 Đã liên kết mã ${raw}! Bấm "Tải từ mây về" hoặc "Lưu lên mây".` };
+        soundEngine.playSfx('coin');
+      }
+      syncOpenSettingsModal(container, getState());
+    } else if (act === 'cloud-toggle-auto') {
+      const next = !getAutoSyncOnDayEnd();
+      setAutoSyncOnDayEnd(next);
+      cloudSyncFeedback = {
+        ok: true,
+        text: next
+          ? '🔄 Đã bật tự động lưu lên mây sau mỗi ngày bán hàng.'
+          : '⏸ Đã tắt tự động lưu lên mây — bạn vẫn có thể bấm lưu thủ công.',
+      };
+      soundEngine.playSfx('click');
+      syncOpenSettingsModal(container, getState());
+    } else if (act === 'cloud-push') {
+      const code = getLinkedSyncCode();
+      if (!code || cloudSyncBusy) return;
+      cloudSyncBusy = true;
+      pendingCloudPull = null;
+      syncOpenSettingsModal(container, getState());
+      void pushCloudSave(getState(), { code }).then((res) => {
+        cloudSyncBusy = false;
+        if (res.ok) {
+          cloudSyncFeedback = {
+            ok: true,
+            text: `✅ Đã lưu lên mây thành công lúc ${formatCloudSyncTime(res.updatedAt)} (Ngày ${res.summary?.day ?? getState().day})!`,
+          };
+          soundEngine.playSfx('coin');
+        } else {
+          cloudSyncFeedback = { ok: false, text: `⚠️ ${res.error || 'Không thể lưu lên mây.'}` };
+          soundEngine.playSfx('error');
+        }
+        if (container.querySelector('#settings-modal-card')) {
+          syncOpenSettingsModal(container, getState());
+        }
+      });
+    } else if (act === 'cloud-pull-preview') {
+      if (cloudSyncBusy) return;
+      const inp = container.querySelector('#set-cloud-code-input');
+      const candidate = normalizeSyncCode(inp?.value || '') || getLinkedSyncCode();
+      if (!isValidSyncCode(candidate)) {
+        cloudSyncFeedback = { ok: false, text: '⚠️ Hãy tạo mã hoặc nhập mã FT-XXXX-XXXX-XXXX hợp lệ trước khi tải.' };
+        soundEngine.playSfx('error');
+        syncOpenSettingsModal(container, getState());
+        return;
+      }
+      cloudSyncBusy = true;
+      pendingCloudPull = null;
+      syncOpenSettingsModal(container, getState());
+      void peekCloudSave(candidate).then((res) => {
+        cloudSyncBusy = false;
+        if (!res.ok) {
+          cloudSyncFeedback = { ok: false, text: `⚠️ ${res.error || 'Không thể kiểm tra bản lưu trên mây.'}` };
+          soundEngine.playSfx('error');
+        } else if (!res.exists) {
+          cloudSyncFeedback = { ok: false, text: `ℹ️ ${res.error || 'Chưa có bản lưu nào trên mây cho mã này.'}` };
+          soundEngine.playSfx('click');
+        } else {
+          pendingCloudPull = res;
+          cloudSyncFeedback = { ok: true, text: '☁️ Đã tìm thấy bản lưu trên mây — hãy xác nhận trước khi ghi đè.' };
+          soundEngine.playSfx('click');
+        }
+        if (container.querySelector('#settings-modal-card')) {
+          syncOpenSettingsModal(container, getState());
+        }
+      });
+    } else if (act === 'cloud-pull-cancel') {
+      pendingCloudPull = null;
+      cloudSyncFeedback = { ok: true, text: 'Đã huỷ tải từ mây — dữ liệu trên máy giữ nguyên.' };
+      soundEngine.playSfx('click');
+      syncOpenSettingsModal(container, getState());
+    } else if (act === 'cloud-pull-confirm') {
+      if (!pendingCloudPull?.database) return;
+      const pulled = pendingCloudPull;
+      pendingCloudPull = null;
+      setLinkedSyncCode(pulled.code);
+      if (pulled.updatedAt) setLastCloudSyncAt(pulled.updatedAt);
+      importSaveDatabase(pulled.database);
+      cloudSyncFeedback = {
+        ok: true,
+        text: `✅ Đã khôi phục từ mây thành công (Ngày ${pulled.summary?.day ?? getState().day} · ${formatNTD(pulled.summary?.money ?? getState().money)})!`,
+      };
+      soundEngine.playSfx('coin');
       syncOpenSettingsModal(container, getState());
     } else if (act === 'export-save') {
       try {

@@ -183,16 +183,11 @@ const BOPOMOFO_RE = /[\u3105-\u3129]/;
 
 /**
  * Ensures any study card or word explanation carries accurate Taiwanese 注音符號:
- * 1) Keeps existing valid Bopomofo zhuyin,
- * 2) Looks up local vocabulary.js by id or hanzi,
+ * 1) Always overrides with verified local vocabulary.js entry when matched by id or hanzi,
+ * 2) Keeps existing valid Bopomofo zhuyin for non-catalog words,
  * 3) Falls back to Pinyin-to-Zhuyin conversion.
  */
 export function enrichZhuyin({ id = '', zh = '', pinyin = '', zhuyin = '' } = {}) {
-  const cleanExisting = sanitizeFutuText(zhuyin || '');
-  if (BOPOMOFO_RE.test(cleanExisting)) {
-    return cleanExisting;
-  }
-
   const cleanId = String(id || '').trim();
   const cleanZh = sanitizeFutuText(zh || '');
   const vocabItem =
@@ -202,6 +197,11 @@ export function enrichZhuyin({ id = '', zh = '', pinyin = '', zhuyin = '' } = {}
 
   if (vocabItem?.zhuyin && BOPOMOFO_RE.test(vocabItem.zhuyin)) {
     return vocabItem.zhuyin;
+  }
+
+  const cleanExisting = sanitizeFutuText(zhuyin || '');
+  if (BOPOMOFO_RE.test(cleanExisting)) {
+    return cleanExisting;
   }
 
   const pySource = sanitizeFutuText(pinyin || vocabItem?.pinyin || '');
@@ -228,9 +228,9 @@ function validateStudyCard(rawCard) {
   const breakdown =
     (vocabItem && ITEM_RADICALS[vocabItem.id]) ||
     findBreakdownByHanzi(zh, VOCABULARY, {
-      pinyin: rawCard.pinyin,
-      zhuyin: rawCard.zhuyin,
-      meaning_vi: rawCard.meaning_vi,
+      pinyin: vocabItem?.pinyin || rawCard.pinyin,
+      zhuyin: vocabItem?.zhuyin || rawCard.zhuyin,
+      meaning_vi: vocabItem?.meaning_vi || rawCard.meaning_vi,
     });
 
   const radicals = Array.isArray(breakdown?.radicals)
@@ -240,13 +240,16 @@ function validateStudyCard(rawCard) {
       }))
     : [];
 
+  // Always prefer verified local vocabulary.js pinyin & zhuyin over AI output when matched
   const pinyin = sanitizeFutuText(vocabItem?.pinyin || rawCard.pinyin || breakdown?.pinyin || '');
-  const zhuyin = enrichZhuyin({
-    id: vocabItem?.id || rawCard.id,
-    zh,
-    pinyin,
-    zhuyin: rawCard.zhuyin || vocabItem?.zhuyin || breakdown?.zhuyin || '',
-  });
+  const zhuyin = vocabItem?.zhuyin
+    ? vocabItem.zhuyin
+    : enrichZhuyin({
+        id: rawCard.id,
+        zh,
+        pinyin,
+        zhuyin: rawCard.zhuyin || breakdown?.zhuyin || '',
+      });
 
   return {
     id: vocabItem?.id || (rawCard.id ? sanitizeFutuText(rawCard.id) : undefined),
@@ -394,12 +397,14 @@ function validateExplainWordProposal(proposal, state) {
   }));
 
   const pinyin = sanitizeFutuText(targetVocab?.pinyin || proposal?.pinyin || radicalData?.pinyin || '');
-  const zhuyin = enrichZhuyin({
-    id: targetVocab?.id,
-    zh,
-    pinyin,
-    zhuyin: proposal?.zhuyin || targetVocab?.zhuyin || radicalData?.zhuyin || '',
-  });
+  const zhuyin = targetVocab?.zhuyin
+    ? targetVocab.zhuyin
+    : enrichZhuyin({
+        id: targetVocab?.id,
+        zh,
+        pinyin,
+        zhuyin: proposal?.zhuyin || radicalData?.zhuyin || '',
+      });
 
   return {
     type: 'explain_word_taiwan',
@@ -447,12 +452,14 @@ function validateDrillProposal(proposal, state) {
 
     const qZh = sanitizeFutuText(vocab?.hanzi || q.zh || '');
     const qPy = sanitizeFutuText(vocab?.pinyin || q.pinyin || '');
-    const qZy = enrichZhuyin({
-      id: vocab?.id,
-      zh: qZh,
-      pinyin: qPy,
-      zhuyin: q.zhuyin || vocab?.zhuyin || '',
-    });
+    const qZy = vocab?.zhuyin
+      ? vocab.zhuyin
+      : enrichZhuyin({
+          id: vocab?.id,
+          zh: qZh,
+          pinyin: qPy,
+          zhuyin: q.zhuyin || '',
+        });
 
     validQuestions.push({
       itemId: vocab?.id || null,
@@ -556,7 +563,7 @@ export function validateFutuResponse(raw, state = {}) {
   };
 }
 
-export async function askFutuAgent({ prompt = '', intent = '', state = {}, timeoutMs = 18000 } = {}) {
+export async function askFutuAgent({ prompt = '', intent = '', state = {}, timeoutMs = 32000 } = {}) {
   const contextSnapshot = buildFutuContextSnapshot(state);
   const byokKey = getUserGeminiKey();
   const headers = { 'Content-Type': 'application/json' };

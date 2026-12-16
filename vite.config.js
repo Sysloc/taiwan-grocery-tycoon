@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { defineConfig } from 'vite';
@@ -515,7 +516,9 @@ function futuAgentProxyPlugin() {
       const model = String(process.env.GEMINI_MODEL || DEFAULT_GEMINI_MODEL).trim() || DEFAULT_GEMINI_MODEL;
 
       let tier1Error = '';
+      let tier1Ms = null;
       if (geminiKey) {
+        const t1Start = Date.now();
         try {
           const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
           const resp = await fetchWithTimeout(
@@ -548,7 +551,7 @@ function futuAgentProxyPlugin() {
                 },
               }),
             },
-            14000
+            15000
           );
           if (resp.ok) {
             const rawJson = await resp.json();
@@ -562,20 +565,28 @@ function futuAgentProxyPlugin() {
               sendJson(200, { ok: true, mode: 'gemini', model, byok: Boolean(headerKey), data });
               return;
             }
-            tier1Error = `Invalid JSON from Gemini (${model})`;
+            tier1Ms = Date.now() - t1Start;
+            tier1Error = `Invalid JSON from Gemini (${model}, ${tier1Ms}ms)`;
           } else {
+            tier1Ms = Date.now() - t1Start;
             const errTxt = await resp.text().catch(() => resp.statusText);
             const parsedErr = extractJson(errTxt);
             const msg = parsedErr?.error?.message || errTxt.slice(0, 140) || resp.statusText;
-            tier1Error = sanitizeErr(`HTTP ${resp.status} (${model}): ${msg}`, geminiKey);
+            tier1Error = sanitizeErr(`HTTP ${resp.status} (${model}, ${tier1Ms}ms): ${msg}`, geminiKey);
           }
         } catch (err) {
-          tier1Error = sanitizeErr(err, geminiKey);
+          tier1Ms = Date.now() - t1Start;
+          const isAbort = err?.name === 'AbortError' || /aborted/i.test(String(err?.message || ''));
+          tier1Error = sanitizeErr(
+            isAbort ? `Timeout after ${tier1Ms}ms (limit 15000ms, ${model})` : err,
+            geminiKey
+          );
         }
       }
 
       const fallback = { ok: true, mode: 'offline_fallback' };
       if (tier1Error) fallback.tier1Error = tier1Error;
+      if (tier1Ms !== null) fallback.tier1Ms = tier1Ms;
       sendJson(200, fallback);
     } catch (err) {
       if (err?.code === 413) {
@@ -597,11 +608,145 @@ function futuAgentProxyPlugin() {
   };
 }
 
+function cloudSyncDevProxyPlugin() {
+  const SYNC_CODE_RE = /^FT-[A-Z2-9]{4}-[A-Z2-9]{4}-[A-Z2-9]{4}$/;
+  const MAX_BYTES = 64 * 1024;
+  const FORBIDDEN_KEY_RE = /byok|gemini[_-]?api[_-]?key|futu_user_gemini|api[_-]?key|x-user-gemini-key|sync[_-]?code/i;
+  const DANGEROUS_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+  const memKv = new Map();
+
+  const stripSecrets = (val, depth = 0) => {
+    if (depth > 12 || val === null || val === undefined) return val;
+    if (Array.isArray(val)) return val.map((x) => stripSecrets(x, depth + 1));
+    if (typeof val === 'object') {
+      const out = {};
+      for (const k of Object.keys(val)) {
+        if (DANGEROUS_KEYS.has(k) || FORBIDDEN_KEY_RE.test(k)) continue;
+        out[k] = stripSecrets(val[k], depth + 1);
+      }
+      return out;
+    }
+    return val;
+  };
+
+  const hashCode = (code) => `save:${crypto.createHash('sha256').update(code).digest('hex')}`;
+
+  const handler = async (req, res, next) => {
+    const reqPath = (req.url || '').split('?')[0];
+    if (reqPath !== '/api/cloud-sync') {
+      next();
+      return;
+    }
+
+    const sendJson = (status, payload) => {
+      res.statusCode = status;
+      res.setHeader('Content-Type', 'application/json; charset=utf-8');
+      res.setHeader('Cache-Control', 'no-store');
+      res.end(JSON.stringify(payload));
+    };
+
+    const method = (req.method || 'GET').toUpperCase();
+    const rawCode = String(req.headers['x-sync-code'] || '').trim().toUpperCase();
+    if (!SYNC_CODE_RE.test(rawCode)) {
+      sendJson(400, { ok: false, error: 'Invalid sync code format (expected FT-XXXX-XXXX-XXXX)' });
+      return;
+    }
+    const kvKey = hashCode(rawCode);
+
+    if (method === 'GET') {
+      const rec = memKv.get(kvKey);
+      if (!rec) {
+        sendJson(200, { ok: true, exists: false });
+        return;
+      }
+      sendJson(200, { ok: true, exists: true, updatedAt: rec.updatedAt, summary: rec.summary, payload: rec.payload });
+      return;
+    }
+
+    if (method === 'PUT') {
+      try {
+        const contentLen = Number(req.headers['content-length'] || 0);
+        if (Number.isFinite(contentLen) && contentLen > MAX_BYTES) {
+          sendJson(413, { ok: false, error: 'Payload exceeds 64 KB limit' });
+          return;
+        }
+        const buf = await new Promise((resolve, reject) => {
+          const chunks = [];
+          let total = 0;
+          let exceeded = false;
+          req.on('data', (c) => {
+            const b = Buffer.isBuffer(c) ? c : Buffer.from(c);
+            total += b.length;
+            if (total > MAX_BYTES) {
+              exceeded = true;
+              return;
+            }
+            chunks.push(b);
+          });
+          req.on('end', () => {
+            if (exceeded) reject(Object.assign(new Error('Too large'), { code: 413 }));
+            else resolve(Buffer.concat(chunks));
+          });
+          req.on('error', reject);
+        });
+        if (buf.length > MAX_BYTES) {
+          sendJson(413, { ok: false, error: 'Payload exceeds 64 KB limit' });
+          return;
+        }
+        let parsed;
+        try {
+          parsed = buf.length > 0 ? JSON.parse(buf.toString('utf-8')) : null;
+        } catch {
+          sendJson(400, { ok: false, error: 'Invalid JSON body' });
+          return;
+        }
+        if (!parsed || parsed.meta?.version !== 2 || !parsed.player || !Number.isFinite(Number(parsed.player.day))) {
+          sendJson(400, { ok: false, error: 'Invalid game save object' });
+          return;
+        }
+        const cleanPayload = stripSecrets(parsed);
+        const updatedAt = new Date().toISOString();
+        const summary = {
+          day: Math.max(1, Math.floor(Number(parsed.player.day))),
+          money: Math.max(0, Math.round(Number(parsed.player.money) || 0)),
+          learnedCount:
+            parsed.vocabulary_mastery && typeof parsed.vocabulary_mastery === 'object'
+              ? Object.keys(parsed.vocabulary_mastery).length
+              : 0,
+          storeTier: Math.max(1, Math.min(9, Math.floor(Number(parsed.player.storeStage) || 1))),
+        };
+        memKv.set(kvKey, { updatedAt, summary, payload: cleanPayload });
+        sendJson(200, { ok: true, updatedAt, summary });
+      } catch (err) {
+        if (err?.code === 413) {
+          sendJson(413, { ok: false, error: 'Payload exceeds 64 KB limit' });
+          return;
+        }
+        sendJson(500, { ok: false, error: 'Dev cloud-sync write failed' });
+      }
+      return;
+    }
+
+    sendJson(405, { ok: false, error: 'Method not allowed' });
+  };
+
+  return {
+    name: 'cloud-sync-dev-proxy',
+    configureServer(server) {
+      server.middlewares.use((req, res, next) => void handler(req, res, next));
+    },
+    configurePreviewServer(server) {
+      server.middlewares.use((req, res, next) => void handler(req, res, next));
+    },
+  };
+}
+
 export default defineConfig({
   plugins: [
     taiwanNewsProxyPlugin(),
     internetTimeProxyPlugin(),
     futuAgentProxyPlugin(),
+    cloudSyncDevProxyPlugin(),
     localDiskDbPlugin(),
     copySeasonalThemesPlugin(),
   ],

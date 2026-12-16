@@ -6,6 +6,9 @@ const IDB_KEY = 'jinlu_local_db_v2';
 const LS_BACKUP_KEY = 'jinlu_local_db_v2_backup';
 const LEGACY_LS_KEY = 'taiwan-zahuodian-save-v1';
 export const FUTU_BYOK_STORAGE_KEY = 'futu_user_gemini_api_key_v1';
+export const CLOUD_SYNC_CODE_KEY = 'futu_cloud_sync_code_v1';
+export const CLOUD_SYNC_AUTO_KEY = 'futu_cloud_sync_auto_v1';
+export const CLOUD_SYNC_LAST_AT_KEY = 'futu_cloud_sync_last_at_v1';
 
 let isCloudStaticMode = false;
 
@@ -113,6 +116,13 @@ export function migrateAndSanitizeDatabase(rawDb) {
   const ratingNum = Number(player.rating);
   const safeRating = Number.isFinite(ratingNum) ? Number(Math.max(3.0, Math.min(5.0, ratingNum)).toFixed(2)) : 3.0;
   const safeStage = clampFiniteInt(player.storeStage, 1, 9, 1);
+  const rawSnap = safe.snapshot && typeof safe.snapshot === 'object' && !Array.isArray(safe.snapshot) ? safe.snapshot : {};
+  const validProficiencies = new Set(['beginner', 'basic', 'intermediate', 'advanced']);
+  const safeProficiencyLevel = validProficiencies.has(rawSnap.proficiencyLevel) ? rawSnap.proficiencyLevel : null;
+  const safeHasAnsweredProficiency =
+    rawSnap.hasAnsweredProficiencyCheck !== undefined
+      ? Boolean(rawSnap.hasAnsweredProficiencyCheck)
+      : safeProficiencyLevel !== null || Boolean(player.hasCreatedCharacter);
 
   return {
     ...safe,
@@ -141,7 +151,16 @@ export function migrateAndSanitizeDatabase(rawDb) {
       readNewsIds,
       npcAffinities: cleanAffinities,
     },
+    snapshot: {
+      ...rawSnap,
+      proficiencyLevel: safeProficiencyLevel,
+      hasAnsweredProficiencyCheck: safeHasAnsweredProficiency,
+    },
   };
+}
+
+export function sanitizeSaveSchema(rawDb) {
+  return migrateAndSanitizeDatabase(rawDb);
 }
 
 export function exportSaveJson(state) {
@@ -465,6 +484,8 @@ export function cancelPendingAutoSave() {
 export function scheduleHybridAutoSave(db, onStatus) {
   cancelPendingAutoSave();
   const myGen = saveGeneration;
+  // Write synchronous localStorage mirror immediately so rapid iOS/PWA reloads never lose onboarding progress
+  writeLocalStorageBackup(db);
   onStatus('saving', isCloudStaticMode ? 'indexeddb' : 'disk');
 
   debounceTimer = window.setTimeout(() => {
@@ -530,9 +551,13 @@ export async function hardResetHybridLocalDb() {
             k === LS_BACKUP_KEY ||
             k === LEGACY_LS_KEY ||
             k === FUTU_BYOK_STORAGE_KEY ||
+            k === CLOUD_SYNC_CODE_KEY ||
+            k === CLOUD_SYNC_AUTO_KEY ||
+            k === CLOUD_SYNC_LAST_AT_KEY ||
             k.startsWith('jinlu_') ||
             k.startsWith('taiwan-zahuodian-') ||
-            k.startsWith('futu_user_'))
+            k.startsWith('futu_user_') ||
+            k.startsWith('futu_cloud_sync_'))
         ) {
           keysToRemove.push(k);
         }
@@ -543,6 +568,9 @@ export async function hardResetHybridLocalDb() {
       window.localStorage.removeItem(LS_BACKUP_KEY);
       window.localStorage.removeItem(LEGACY_LS_KEY);
       window.localStorage.removeItem(FUTU_BYOK_STORAGE_KEY);
+      window.localStorage.removeItem(CLOUD_SYNC_CODE_KEY);
+      window.localStorage.removeItem(CLOUD_SYNC_AUTO_KEY);
+      window.localStorage.removeItem(CLOUD_SYNC_LAST_AT_KEY);
     }
   } catch {
     // Ignore

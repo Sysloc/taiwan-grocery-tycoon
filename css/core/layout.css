@@ -288,7 +288,7 @@
 .modal-card {
   width: 100%;
   max-width: 560px;
-  max-height: 92vh;
+  max-height: 90dvh;
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -306,6 +306,9 @@
 
 .modal-body-scroll {
   overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+  min-height: 0;
   scrollbar-gutter: stable;
   flex: 1;
   padding: 18px 20px;

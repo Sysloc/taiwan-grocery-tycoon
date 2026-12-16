@@ -22,6 +22,7 @@ import {
   exportSaveJson,
   setIsCloudStaticMode,
 } from '../../js/core/localDb.js';
+import { soundEngine } from '../../js/core/soundEngine.js';
 import { getState, hardResetGame, setState } from '../../js/core/state.js';
 import { VOCAB_MAP } from '../../js/data/vocabulary.js';
 
@@ -517,7 +518,8 @@ describe('福兔 AI Agent (v1.1) — Context Snapshot, Guardrails, Offline Fallb
     expect(enrichZhuyin({ id: 'bubble_tea', zh: '珍珠奶茶', pinyin: '', zhuyin: '' })).toBe('ㄓㄣ ㄓㄨ ㄋㄞˇ ㄔㄚˊ');
     expect(enrichZhuyin({ zh: '鳳梨', pinyin: '', zhuyin: '' })).toMatch(/[\u3105-\u3129]/);
 
-    // 3. validateFutuResponse auto-populates missing zhuyin & prefers verified local radicals.js over AI-fabricated radicals
+    // 3. validateFutuResponse overrides WRONG AI pinyin/zhuyin on known words (e.g., 鳳梨 hallucinated as fēng líng / ㄈㄥ ㄌㄧㄥˊ)
+    //    using verified local vocabulary.js & radicals.js, and converts non-catalog Pinyin -> Zhuyin
     const validated = validateFutuResponse(
       {
         mood: 'reading',
@@ -525,8 +527,9 @@ describe('福兔 AI Agent (v1.1) — Context Snapshot, Guardrails, Offline Fallb
         study_cards: [
           {
             zh: '鳳梨',
-            pinyin: 'fènglí',
-            meaning_vi: 'Quả dứa (cách gọi Đài Loan)',
+            pinyin: 'fēng líng',
+            zhuyin: 'ㄈㄥ ㄌㄧㄥˊ',
+            meaning_vi: 'Chuông gió (hallucinated)',
             radicals: [{ char: '偽', name_vi: 'Fake AI Radical' }],
           },
           { zh: '菠蘿', pinyin: 'bōluó', meaning_vi: 'Quả dứa (thường gặp trong 菠蘿麵包)' },
@@ -536,9 +539,70 @@ describe('福兔 AI Agent (v1.1) — Context Snapshot, Guardrails, Offline Fallb
     );
 
     expect(validated.study_cards).toHaveLength(2);
-    expect(validated.study_cards[0].zhuyin).toMatch(/[\u3105-\u3129]/);
+    expect(validated.study_cards[0].pinyin).toBe('fènglí');
+    expect(validated.study_cards[0].zhuyin).toBe('ㄈㄥˋ ㄌㄧˊ');
+    expect(validated.study_cards[0].meaning_vi).toBe(VOCAB_MAP.pineapple.meaning_vi);
     expect(validated.study_cards[0].radicals.some((r) => r.char === '偽')).toBe(false);
     expect(validated.study_cards[0].radicals.some((r) => r.char === '木')).toBe(true);
     expect(validated.study_cards[1].zhuyin).toBe('ㄅㄛ ㄌㄨㄛˊ');
+  });
+
+  it('TC-71: reports clear timeout ms on Tier-1 abort handoff & blocks pre-gesture AudioContext construction', async () => {
+    // 1. Server Tier-1 AbortError -> exposes clear "Timeout after ...ms" + tier1Ms on handoff to Tier 2
+    const origFetch = globalThis.fetch;
+    globalThis.fetch = async () => {
+      const err = new Error('The operation was aborted');
+      err.name = 'AbortError';
+      throw err;
+    };
+    try {
+      const req = new Request('https://example.pages.dev/api/futu-agent', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ prompt: 'Giải thích 鳳梨', intent: 'explain_word_taiwan', contextSnapshot: {} }),
+      });
+      const resp = await futuFunctionPost({
+        request: req,
+        env: {
+          GEMINI_API_KEY: 'AIzaSyTimeoutTestKey123456',
+          AI: {
+            run: async () => ({
+              response: JSON.stringify({ mood: 'reading', reply_vi: 'Tier 2 ok', study_cards: [] }),
+            }),
+          },
+        },
+      });
+      expect(resp.status).toBe(200);
+      const json = await resp.json();
+      expect(json.mode).toBe('workers_ai');
+      expect(json.tier1Error).toMatch(/Timeout after \d+ms \(limit 15000ms/);
+      expect(typeof json.tier1Ms).toBe('number');
+    } finally {
+      globalThis.fetch = origFetch;
+    }
+
+    // 2. Pre-gesture AudioContext guard: BGM/ensureContext never construct AudioContext before user gesture
+    let ctorCalls = 0;
+    const origAudioCtx = window.AudioContext;
+    window.AudioContext = function MockAudioContext() {
+      ctorCalls += 1;
+      this.state = 'suspended';
+      this.currentTime = 0;
+      this.destination = {};
+      this.createGain = () => ({ gain: { value: 1 }, connect: () => {} });
+      this.resume = async () => {};
+    };
+    try {
+      soundEngine.stopBGM();
+      soundEngine.ctx = null;
+      soundEngine.userGestureUnlocked = false;
+      expect(soundEngine.ensureContext(false)).toBeNull();
+      soundEngine.startBGM();
+      soundEngine.playWarmPad(440, 1, 0.05);
+      soundEngine.playRhodesNote(440, 1, 0.05);
+      expect(ctorCalls).toBe(0);
+    } finally {
+      window.AudioContext = origAudioCtx;
+    }
   });
 });

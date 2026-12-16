@@ -154,7 +154,13 @@ let state = {
 
 const listeners = new Set();
 const questRewardListeners = new Set();
+const dayEndListeners = new Set();
 const PERSISTED_KEYS = Object.keys(initialPersisted);
+
+export function subscribeDayEnd(fn) {
+  dayEndListeners.add(fn);
+  return () => dayEndListeners.delete(fn);
+}
 
 export function subscribeQuestRewards(fn) {
   questRewardListeners.add(fn);
@@ -1066,6 +1072,15 @@ export function finishShopDay(stats) {
     dayPhase: s.timeMode === 'auto' ? toLightingDayPhase(getTimePhaseFromDate(getRealNow())) : 'night',
     currentScreen: 'ledger',
   });
+
+  // Notify optional non-blocking day-end listeners (e.g., silent Cloud Save Sync)
+  for (const fn of dayEndListeners) {
+    try {
+      fn(getState());
+    } catch {
+      // Never block end-of-day ledger on side-effect failure
+    }
+  }
 }
 
 export function claimScratchReward() {

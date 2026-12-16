@@ -39,10 +39,16 @@ let b2bModPromise = null;
 function ensureDay0Mod() {
   if (day0Mod) return Promise.resolve(day0Mod);
   if (!day0ModPromise) {
-    day0ModPromise = import('./ui/day0View.js').then((m) => {
-      day0Mod = m;
-      return m;
-    });
+    day0ModPromise = import('./ui/day0View.js')
+      .then((m) => {
+        day0Mod = m;
+        return m;
+      })
+      .catch((err) => {
+        day0ModPromise = null;
+        console.warn('[Day0] Lazy chunk load failed, proceeding directly to Day 1:', err);
+        return null;
+      });
   }
   return day0ModPromise;
 }
@@ -50,10 +56,15 @@ function ensureDay0Mod() {
 function ensureLivestreamMod() {
   if (livestreamMod) return Promise.resolve(livestreamMod);
   if (!livestreamModPromise) {
-    livestreamModPromise = import('./ui/livestreamView.js').then((m) => {
-      livestreamMod = m;
-      return m;
-    });
+    livestreamModPromise = import('./ui/livestreamView.js')
+      .then((m) => {
+        livestreamMod = m;
+        return m;
+      })
+      .catch(() => {
+        livestreamModPromise = null;
+        return null;
+      });
   }
   return livestreamModPromise;
 }
@@ -61,10 +72,15 @@ function ensureLivestreamMod() {
 function ensureB2bMod() {
   if (b2bMod) return Promise.resolve(b2bMod);
   if (!b2bModPromise) {
-    b2bModPromise = import('./ui/b2bContractView.js').then((m) => {
-      b2bMod = m;
-      return m;
-    });
+    b2bModPromise = import('./ui/b2bContractView.js')
+      .then((m) => {
+        b2bMod = m;
+        return m;
+      })
+      .catch(() => {
+        b2bModPromise = null;
+        return null;
+      });
   }
   return b2bModPromise;
 }
@@ -209,12 +225,15 @@ const modalActions = {
     renderAll();
   },
   onProficiencyPicked: (level) => {
-    setProficiencyLevel(level);
+    // Close proficiency modal BEFORE setState() so synchronous subscribeState renders never reopen it
     ui.proficiencyOpen = false;
-    if (!getState().hasCompletedDay0 && (level === 'beginner' || level === 'basic')) {
+    const shouldEnterDay0 = !getState().hasCompletedDay0 && (level === 'beginner' || level === 'basic');
+    if (shouldEnterDay0) {
       day0Mod?.resetDay0Session();
       ui.day0Open = true;
-    } else if (!getState().hasCompletedDay0) {
+    }
+    setProficiencyLevel(level);
+    if (!shouldEnterDay0 && !getState().hasCompletedDay0) {
       completeDay0(false);
     }
     renderAll();
@@ -564,8 +583,21 @@ function renderAll() {
       if (day0Mod) {
         day0Mod.renderDay0Modal(modalEl, { onComplete: modalActions.onDay0Finished });
       } else {
-        void ensureDay0Mod().then(() => {
-          if (ui.day0Open) renderAll();
+        modalEl.innerHTML = `
+          <div class="modal-backdrop">
+            <div class="retro-card modal-card" role="dialog" aria-modal="true" style="padding:26px;text-align:center;">
+              ${renderLuckyRabbitSvg({ mood: 'happy', size: 'sm', showBubble: true, bubbleText: '準備中...' })}
+              <div class="font-signboard" style="font-size:18px;margin-top:8px;">🎓 Đang mở bài Nhập môn (Ngày 0)...</div>
+            </div>
+          </div>
+        `;
+        void ensureDay0Mod().then((mod) => {
+          if (!ui.day0Open) return;
+          if (!mod) {
+            completeDay0(false);
+            ui.day0Open = false;
+          }
+          renderAll();
         });
       }
     } else {
@@ -670,10 +702,17 @@ window.addEventListener(
   },
   { passive: true }
 );
+// Desktop-only preventScroll focus guard (never intercept synthesized mousedown on iOS/touch devices!)
+const isCoarseTouchDevice = () =>
+  typeof window !== 'undefined' &&
+  (Boolean(window.matchMedia?.('(pointer: coarse)')?.matches) || 'ontouchstart' in window);
+
 document.addEventListener(
   'mousedown',
   (e) => {
-    const btn = e.target.closest('button');
+    if (isCoarseTouchDevice()) return;
+    const targetEl = e.target instanceof Element ? e.target : e.target?.parentElement;
+    const btn = targetEl?.closest('button');
     if (!btn || btn.hasAttribute('disabled')) return;
     e.preventDefault();
     try {
@@ -713,15 +752,20 @@ window.addEventListener('keydown', (e) => {
 
 // Global mobile AudioContext + zh-TW SpeechSynthesis unlock + tactile click SFX on buttons
 soundEngine.initMobileAudioUnlock();
-window.addEventListener('keydown', () => soundEngine.unlockAndStartBGM(), { once: true });
+window.addEventListener('keydown', (e) => soundEngine.unlockAndStartBGM(e), { once: true });
 document.addEventListener(
   'click',
   (e) => {
-    soundEngine.unlockMobileAudio();
-    soundEngine.unlockAndStartBGM();
-    const btn = e.target.closest('button');
-    if (!btn || btn.hasAttribute('disabled')) return;
-    soundEngine.playSfx('click');
+    try {
+      soundEngine.unlockMobileAudio(e);
+      soundEngine.unlockAndStartBGM(e);
+      const targetEl = e.target instanceof Element ? e.target : e.target?.parentElement;
+      const btn = targetEl?.closest('button');
+      if (!btn || btn.hasAttribute('disabled')) return;
+      soundEngine.playSfx('click');
+    } catch {
+      // Never abort click propagation if mobile Web Audio is restricted
+    }
   },
   true
 );

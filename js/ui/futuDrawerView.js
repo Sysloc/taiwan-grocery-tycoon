@@ -348,9 +348,16 @@ function renderMessageHtml(msg, s) {
 export function renderFutuDrawer(container, ui, actions = {}) {
   if (!container) return;
   if (!ui?.futuDrawerOpen) {
+    container.classList.remove('is-open');
+    container.setAttribute('aria-hidden', 'true');
+    container.inert = true;
     if (container.innerHTML !== '') container.innerHTML = '';
     return;
   }
+
+  container.classList.add('is-open');
+  container.removeAttribute('aria-hidden');
+  container.inert = false;
 
   const s = getState();
   const chips = getContextualQuickChips(s, ui);

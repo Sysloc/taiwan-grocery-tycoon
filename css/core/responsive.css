@@ -433,6 +433,14 @@ html.mobile-keyboard-open .modal-card {
   .futu-proposal-box .btn-3d {
     min-height: 44px;
   }
+
+  .cloud-sync-link-row {
+    flex-wrap: wrap;
+  }
+
+  .cloud-sync-input {
+    min-width: 150px;
+  }
 }
 
 /* ==================== Mobile Landscape (max-height: 540px & landscape, e.g. iPhone 15 Pro 852x393) ==================== */
