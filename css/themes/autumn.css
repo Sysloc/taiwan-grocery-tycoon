@@ -1,0 +1,21 @@
+/* css/themes/autumn.css — Mùa Thu (秋季 · 楓葉中秋) */
+:root {
+  --sky-top: #8C4A32;
+  --sky-mid: #D97736;
+  --sky-bottom: #F7C588;
+  --page-bg: #FDF4E7;
+  --panel-bg: #FFF9EE;
+  --panel-bg-alt: #F4E3C9;
+  --wood-primary: #5C3A21;
+  --wood-dark: #3B2313;
+  --wood-light: #8B5B38;
+  --ink-outline: #4A3525;
+  --accent-main: #C83E37;
+  --accent-jade: #1B7A56;
+  --accent-gold: #E5A93C;
+  --glow-color: rgba(255, 190, 90, 0.85);
+  --road-top: #D9B791;
+  --road-bottom: #A8835B;
+  --roof-base: #7C2D12;
+  --roof-highlight: #B45309;
+}

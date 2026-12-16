@@ -1,0 +1,21 @@
+/* css/themes/lunar-new-year.css — Tết Nguyên Đán (農曆新年) */
+:root {
+  --sky-top: #6B1111;
+  --sky-mid: #9E211D;
+  --sky-bottom: #C83E37;
+  --page-bg: #FDF2E9;
+  --panel-bg: #FFF9EB;
+  --panel-bg-alt: #FCE8C7;
+  --wood-primary: #6D2919;
+  --wood-dark: #3F150B;
+  --wood-light: #9A422B;
+  --ink-outline: #3B180F;
+  --accent-main: #D93829;
+  --accent-jade: #1B7A56;
+  --accent-gold: #FACC15;
+  --glow-color: rgba(253, 224, 71, 0.85);
+  --road-top: #D9A785;
+  --road-bottom: #A87654;
+  --roof-base: #8B1E1E;
+  --roof-highlight: #B93829;
+}

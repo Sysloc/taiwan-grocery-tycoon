@@ -1,0 +1,370 @@
+/* css/core/base.css — Base resets, typography, fallback tokens & animations */
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+:root {
+  --sky-top: #1D3557;
+  --sky-mid: #2E557B;
+  --sky-bottom: #457B9D;
+  --page-bg: #EAF2F8;
+  --panel-bg: #FBF2DC;
+  --panel-bg-alt: #F4E7C5;
+  --wood-primary: #5C3A21;
+  --wood-dark: #3B2313;
+  --wood-light: #8B5B38;
+  --ink-outline: #3B2313;
+  --accent-main: #D93829;
+  --accent-jade: #1B7A56;
+  --accent-gold: #F2B749;
+  --glow-color: rgba(255, 210, 120, 0.72);
+  --road-top: #B8C4D0;
+  --road-bottom: #7E8E9E;
+  --roof-base: #1E4D3B;
+  --roof-highlight: #2D6A4F;
+  --font-scale: 1;
+  --font-weight: 800;
+  --user-font-scale: 1;
+  --user-font-weight: 800;
+  --user-hanzi-stroke: 0.2px;
+}
+
+html,
+body {
+  width: 100%;
+  max-width: 100vw;
+  height: 100dvh;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+body {
+  font-family: 'Nunito', 'Noto Sans TC', 'Zen Maru Gothic', sans-serif;
+  font-size: calc(18px * var(--user-font-scale, 1));
+  font-weight: var(--user-font-weight, 800);
+  line-height: 1.48;
+  background-color: var(--page-bg);
+  color: #1F1108;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  background-image:
+    radial-gradient(circle at 50% 0%, color-mix(in srgb, var(--sky-bottom) 24%, transparent), transparent 62%),
+    radial-gradient(rgba(74, 53, 37, 0.06) 1px, transparent 1px);
+  background-size: 100% 100%, 24px 24px;
+  transition: background-color 0.35s ease;
+}
+
+body,
+button,
+p,
+span,
+div,
+li,
+strong,
+input,
+select {
+  font-weight: var(--user-font-weight, 800) !important;
+}
+
+h1,
+h2,
+h3,
+h4,
+.font-display,
+.font-signboard {
+  font-family: 'Baloo 2', 'Noto Sans TC', 'Zen Maru Gothic', sans-serif;
+  font-weight: var(--user-font-weight, 800) !important;
+  letter-spacing: 0.015em;
+}
+
+.font-hanzi {
+  font-family: 'Noto Sans TC', 'Zen Maru Gothic', 'Microsoft JhengHei', sans-serif;
+  font-weight: var(--user-font-weight, 800) !important;
+  -webkit-text-stroke: var(--user-hanzi-stroke, 0.2px) currentColor;
+  letter-spacing: 0.02em;
+}
+
+svg,
+svg * {
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+button,
+input,
+select {
+  font-family: inherit;
+}
+
+button {
+  cursor: pointer;
+}
+
+.hidden {
+  display: none !important;
+}
+
+@keyframes popIn {
+  0% { transform: scale(0.92); opacity: 0; }
+  100% { transform: scale(1); opacity: 1; }
+}
+
+.animate-pop-in {
+  animation: popIn 0.22s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@keyframes shake {
+  0%, 100% { transform: translateX(0); }
+  20% { transform: translateX(-6px); }
+  40% { transform: translateX(6px); }
+  60% { transform: translateX(-4px); }
+  80% { transform: translateX(4px); }
+}
+
+.animate-shake {
+  animation: shake 0.38s ease-in-out;
+}
+
+@keyframes thiefPulse {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(217, 56, 41, 0.55); }
+  50% { box-shadow: 0 0 0 10px rgba(217, 56, 41, 0); }
+}
+
+.thief-alert-pulse {
+  animation: thiefPulse 1.1s ease-in-out infinite;
+}
+
+@keyframes earWiggle {
+  0%, 100% { transform: rotate(0deg); }
+  25% { transform: rotate(-6deg); }
+  75% { transform: rotate(5deg); }
+}
+
+.animate-ear-wiggle {
+  transform-box: fill-box;
+  transform-origin: bottom center;
+  animation: earWiggle 2.8s ease-in-out infinite;
+}
+
+.animate-ear-wiggle-delay {
+  transform-box: fill-box;
+  transform-origin: bottom center;
+  animation: earWiggle 2.8s ease-in-out 0.35s infinite;
+}
+
+@keyframes noseTwitch {
+  0%, 82%, 100% { transform: scale(1) translateY(0); }
+  88% { transform: scale(1.15, 0.9) translateY(-0.5px); }
+  94% { transform: scale(1.1, 0.95) translateY(0); }
+}
+
+.animate-nose-twitch {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: noseTwitch 3.2s ease-in-out infinite;
+}
+
+@keyframes lanternSway {
+  0%, 100% { transform: rotate(-3deg); }
+  50% { transform: rotate(3.5deg); }
+}
+
+.animate-lantern-sway {
+  transform-box: fill-box;
+  transform-origin: top center;
+  animation: lanternSway 3.4s ease-in-out infinite;
+}
+
+@keyframes particleFall {
+  0% { transform: translateY(-20px) translateX(0) rotate(0deg); opacity: 0; }
+  12% { opacity: 0.9; }
+  88% { opacity: 0.78; }
+  100% { transform: translateY(520px) translateX(-48px) rotate(160deg); opacity: 0; }
+}
+
+.animate-particle-fall {
+  animation: particleFall linear infinite;
+}
+
+@keyframes dustFloat {
+  0% { transform: translateY(0) translateX(0) scale(0.8); opacity: 0; }
+  25% { opacity: 0.8; }
+  75% { opacity: 0.55; }
+  100% { transform: translateY(-48px) translateX(24px) scale(1.15); opacity: 0; }
+}
+
+.animate-dust-float {
+  animation: dustFloat ease-in-out infinite;
+}
+
+@keyframes walkBob {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-4px); }
+}
+
+.animate-walk-bob {
+  animation: walkBob 0.32s ease-in-out infinite;
+}
+
+@keyframes pedestrianPatrolA {
+  0%, 100% { transform: translateX(0px); }
+  50% { transform: translateX(250px); }
+}
+
+@keyframes pedestrianPatrolB {
+  0%, 100% { transform: translateX(260px); }
+  50% { transform: translateX(0px); }
+}
+
+.animate-pedestrian-a {
+  animation: pedestrianPatrolA 18s ease-in-out infinite;
+}
+
+.animate-pedestrian-b {
+  animation: pedestrianPatrolB 22s ease-in-out infinite;
+}
+
+@keyframes chestPulse {
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(1.06); }
+}
+
+.animate-chest-pulse {
+  animation: chestPulse 1.3s ease-in-out infinite;
+}
+
+@keyframes idleBreath {
+  0%, 100% { transform: scaleY(1) translateY(0); }
+  50% { transform: scaleY(1.02) translateY(-1px); }
+}
+
+.animate-idle-breath {
+  transform-box: fill-box;
+  transform-origin: bottom center;
+  animation: idleBreath 2.4s ease-in-out infinite;
+}
+
+@keyframes dustPuff {
+  0% { transform: translate(0, 0) scale(0.5); opacity: 0.72; }
+  100% { transform: translate(-18px, -16px) scale(1.65); opacity: 0; }
+}
+
+.dust-puff {
+  position: absolute;
+  width: 12px;
+  height: 10px;
+  border-radius: 9999px;
+  background: rgba(255, 245, 224, 0.85);
+  border: 1.5px solid rgba(74, 53, 37, 0.28);
+  pointer-events: none;
+  animation: dustPuff 0.55s ease-out forwards;
+}
+
+@keyframes bunnyHop {
+  0%, 100% { transform: translateY(0) scale(1); }
+  45% { transform: translateY(-10px) scale(0.98, 1.04); }
+}
+
+@keyframes npcWalkLegL {
+  0%, 100% { transform: rotate(-18deg); }
+  50% { transform: rotate(18deg); }
+}
+
+@keyframes npcWalkLegR {
+  0%, 100% { transform: rotate(18deg); }
+  50% { transform: rotate(-18deg); }
+}
+
+@keyframes npcWalkBob {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-3px); }
+}
+
+.npc-leg-l {
+  transform-box: fill-box;
+  transform-origin: top center;
+  animation: npcWalkLegL 0.65s ease-in-out infinite;
+}
+
+.npc-leg-r {
+  transform-box: fill-box;
+  transform-origin: top center;
+  animation: npcWalkLegR 0.65s ease-in-out infinite;
+}
+
+.npc-walk-bob {
+  transform-box: fill-box;
+  transform-origin: bottom center;
+  animation: npcWalkBob 0.325s ease-in-out infinite;
+}
+
+@keyframes customer-walk-bob {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-5px); }
+}
+
+.animate-customer-walk {
+  animation: customer-walk-bob 0.34s ease-in-out infinite;
+}
+
+@keyframes starTwinkle {
+  0%, 100% { opacity: 0.28; transform: scale(0.85); }
+  50% { opacity: 1; transform: scale(1.25); }
+}
+
+.animate-star-twinkle {
+  animation: starTwinkle 2.2s ease-in-out infinite;
+}
+
+@keyframes lanternGlowPulse {
+  0%, 100% { opacity: 0.84; transform: scale(0.96); }
+  50% { opacity: 1; transform: scale(1.07); }
+}
+
+.animate-lantern-pulse {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: lanternGlowPulse 2.6s ease-in-out infinite;
+}
+
+/* Dynamic Real-Time Day-to-Night Sky & Lighting Cycle */
+html[data-day-phase="morning"],
+html[data-time-phase="morning"] {
+  --sky-top: #87CEEB;
+  --sky-mid: #B8E7F5;
+  --sky-bottom: #E0F7FA;
+  --night-overlay: rgba(255, 240, 200, 0.04);
+  --lantern-glow: drop-shadow(0 0 6px rgba(255, 200, 110, 0.35));
+}
+
+html[data-day-phase="noon"],
+html[data-time-phase="noon"] {
+  --sky-top: #2F80ED;
+  --sky-mid: #56CCF2;
+  --sky-bottom: #C2F0FC;
+  --night-overlay: rgba(255, 255, 255, 0);
+  --lantern-glow: drop-shadow(0 0 4px rgba(255, 200, 110, 0.2));
+}
+
+html[data-day-phase="sunset"],
+html[data-time-phase="evening"] {
+  --sky-top: #7A3E36;
+  --sky-mid: #E07A54;
+  --sky-bottom: #F7C588;
+  --night-overlay: linear-gradient(180deg, rgba(160, 62, 32, 0.14) 0%, rgba(232, 120, 60, 0.08) 100%);
+  --lantern-glow: drop-shadow(0 0 16px rgba(255, 195, 85, 0.88));
+}
+
+html[data-day-phase="night"],
+html[data-time-phase="night"] {
+  --sky-top: #0F1733;
+  --sky-mid: #1B2852;
+  --sky-bottom: #263566;
+  --night-overlay: linear-gradient(180deg, rgba(8, 13, 34, 0.36) 0%, rgba(14, 21, 50, 0.14) 65%, rgba(16, 20, 42, 0.08) 100%);
+  --lantern-glow: drop-shadow(0 0 24px rgba(255, 205, 85, 1));
+}

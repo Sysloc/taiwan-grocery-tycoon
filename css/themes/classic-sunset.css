@@ -1,0 +1,21 @@
+/* css/themes/classic-sunset.css — Hoàng Hôn Phố Cổ (老街夕陽) */
+:root {
+  --sky-top: #F7C588;
+  --sky-mid: #E88D67;
+  --sky-bottom: #8C5346;
+  --page-bg: #FAF0D7;
+  --panel-bg: #FBF2DC;
+  --panel-bg-alt: #EFE0BE;
+  --wood-primary: #5C3A21;
+  --wood-dark: #3B2313;
+  --wood-light: #8B5B38;
+  --ink-outline: #3B2313;
+  --accent-main: #D93829;
+  --accent-jade: #1B7A56;
+  --accent-gold: #F2B749;
+  --glow-color: rgba(255, 190, 90, 0.72);
+  --road-top: #C9A682;
+  --road-bottom: #8D6E53;
+  --roof-base: #244B52;
+  --roof-highlight: #3A6E78;
+}

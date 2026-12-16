@@ -1,0 +1,11 @@
+{
+  "name": "台灣雜貨店大亨 · Tiệm Tạp Hóa Phố Đài",
+  "short_name": "台灣雜貨店大亨",
+  "description": "Game quản lý Tiệm Tạp Hóa Phố Cổ Đài Loan học tiếng Hoa Phồn thể (TOCFL Pre-A1 → C2) cùng Phúc Thỏ (福兔).",
+  "start_url": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#FAF3E0",
+  "theme_color": "#5C3A21",
+  "lang": "vi"
+}

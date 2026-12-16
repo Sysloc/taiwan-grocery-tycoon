@@ -1,0 +1,21 @@
+/* css/themes/summer.css — Mùa Hạ (夏季 · 盛夏陽光) */
+:root {
+  --sky-top: #2F80ED;
+  --sky-mid: #56CCF2;
+  --sky-bottom: #BDF1FF;
+  --page-bg: #EFFBF8;
+  --panel-bg: #FFFDF5;
+  --panel-bg-alt: #EAF7EE;
+  --wood-primary: #6E4726;
+  --wood-dark: #4A3525;
+  --wood-light: #9A6B3F;
+  --ink-outline: #4A3525;
+  --accent-main: #E65100;
+  --accent-jade: #15803D;
+  --accent-gold: #F59E0B;
+  --glow-color: rgba(254, 240, 138, 0.88);
+  --road-top: #E6D2B5;
+  --road-bottom: #C2A47E;
+  --roof-base: #15803D;
+  --roof-highlight: #22C55E;
+}

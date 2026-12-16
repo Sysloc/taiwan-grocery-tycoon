@@ -1,0 +1,18 @@
+# Thư viện & Bản build (Cloudflare Pages sẽ tự chạy npm run build)
+node_modules/
+dist/
+
+# Dữ liệu chơi cục bộ & Biến môi trường (API Keys)
+local_db/
+.env
+.env.local
+.env.*.local
+
+# File tạm của Playwright, Vitest & IDE
+test-results/
+playwright-report/
+blob-report/
+playwright/.cache/
+.DS_Store
+Thumbs.db
+del debug.log

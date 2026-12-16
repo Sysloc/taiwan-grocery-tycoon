@@ -1,0 +1,21 @@
+/* css/themes/christmas.css — Default Seasonal Theme: 聖誕節 (Noel Phố Đài) */
+:root {
+  --sky-top: #1D3557;
+  --sky-mid: #2C537A;
+  --sky-bottom: #457B9D;
+  --page-bg: #EBF4FA;
+  --panel-bg: #FBF6EC;
+  --panel-bg-alt: #EAE4D3;
+  --wood-primary: #5C3A21;
+  --wood-dark: #3B2313;
+  --wood-light: #8B5B38;
+  --ink-outline: #2D1B10;
+  --accent-main: #C83E37;
+  --accent-jade: #1B7A56;
+  --accent-gold: #F2B749;
+  --glow-color: rgba(255, 224, 130, 0.85);
+  --road-top: #C7D6E4;
+  --road-bottom: #8EA1B4;
+  --roof-base: #1B4D3E;
+  --roof-highlight: #2D6A4F;
+}
