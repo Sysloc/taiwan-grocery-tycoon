@@ -605,4 +605,146 @@ describe('福兔 AI Agent (v1.1) — Context Snapshot, Guardrails, Offline Fallb
       window.AudioContext = origAudioCtx;
     }
   });
+
+  it('TC-78: retries once after 600ms on Gemini HTTP 503, strips Qwen <think> tags, and reports sanitized tier2Error', async () => {
+    // 1. Single automatic retry on HTTP 503 UNAVAILABLE -> succeeds on 2nd attempt
+    const origFetch = globalThis.fetch;
+    let t1Calls = 0;
+    const calledUrls = [];
+    globalThis.fetch = async (url) => {
+      t1Calls += 1;
+      calledUrls.push(String(url));
+      if (t1Calls === 1) {
+        return new Response(
+          JSON.stringify({ error: { code: 503, status: 'UNAVAILABLE', message: 'Model overloaded' } }),
+          { status: 503, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      return new Response(
+        JSON.stringify({
+          candidates: [
+            {
+              finishReason: 'STOP',
+              content: {
+                parts: [{ text: '{"mood":"happy","reply_vi":"Retry 503 thành công!","study_cards":[]}' }],
+              },
+            },
+          ],
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      );
+    };
+
+    try {
+      const req503 = new Request('https://example.pages.dev/api/futu-agent', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ prompt: 'Chào 福兔', intent: 'explain_word_taiwan', contextSnapshot: {} }),
+      });
+      const resp503 = await futuFunctionPost({
+        request: req503,
+        env: { GEMINI_API_KEY: 'AIzaSyRetry503Key123456' },
+      });
+      expect(resp503.status).toBe(200);
+      const json503 = await resp503.json();
+      expect(t1Calls).toBe(2);
+      expect(json503.mode).toBe('gemini');
+      expect(json503.retried).toBe(true);
+      expect(json503.data.reply_vi).toContain('Retry 503');
+    } finally {
+      globalThis.fetch = origFetch;
+    }
+
+    // 2. Qwen 3.x <think>...</think> + Markdown fence stripped cleanly in Tier-2 Workers AI
+    const qwenReq = new Request('https://example.pages.dev/api/futu-agent', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ prompt: 'Giải thích 鳳梨', intent: 'explain_word_taiwan', contextSnapshot: {} }),
+    });
+    const qwenResp = await futuFunctionPost({
+      request: qwenReq,
+      env: {
+        AI: {
+          run: async () => ({
+            response:
+              '<think>\nAnalyzing Taiwan Mandarin for 鳳梨...\nNeed valid JSON.\n</think>\n```json\n{"mood":"reading","reply_vi":"鳳梨 là quả dứa Đài Loan!","study_cards":[]}\n```',
+          }),
+        },
+      },
+    });
+    expect(qwenResp.status).toBe(200);
+    const qwenJson = await qwenResp.json();
+    expect(qwenJson.mode).toBe('workers_ai');
+    expect(qwenJson.data.reply_vi).toContain('鳳梨');
+
+    // 3. When both Tier 1 (503 x2) and Tier 2 (primary + secondary) fail -> offline_fallback with sanitized tier1Error & tier2Error
+    const secret = 'AIzaSyTier2DiagKey_SECRET_777';
+    globalThis.fetch = async () =>
+      new Response(
+        JSON.stringify({ error: { code: 503, status: 'UNAVAILABLE', message: `Busy for ${secret}` } }),
+        { status: 503, headers: { 'Content-Type': 'application/json' } }
+      );
+    try {
+      const bothFailReq = new Request('https://example.pages.dev/api/futu-agent', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-user-gemini-key': secret },
+        body: JSON.stringify({ prompt: 'Test', intent: 'explain_word_taiwan', contextSnapshot: {} }),
+      });
+      const bothFailResp = await futuFunctionPost({
+        request: bothFailReq,
+        env: {
+          AI: {
+            run: async (model) => {
+              if (model === '@cf/qwen/qwen3.8-27b') {
+                return { response: '<think>unfinished reasoning without json' };
+              }
+              throw new Error(`Secondary failed ${secret}`);
+            },
+          },
+        },
+      });
+      expect(bothFailResp.status).toBe(200);
+      const failJson = await bothFailResp.json();
+      expect(failJson.mode).toBe('offline_fallback');
+      expect(failJson.tier1Error).toContain('503');
+      expect(failJson.tier1Error).not.toContain(secret);
+      expect(failJson.tier2Error).toContain('@cf/qwen/qwen3.8-27b');
+      expect(failJson.tier2Error).toContain('@cf/zai-org/glm-4.7-flash');
+      expect(failJson.tier2Error).toContain('Invalid JSON');
+      expect(failJson.tier2Error).not.toContain(secret);
+      expect(typeof failJson.tier2Ms).toBe('number');
+    } finally {
+      globalThis.fetch = origFetch;
+    }
+
+    // 4. Client askFutuAgent logs BOTH Tier 1 and Tier 2 fallback warnings
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    globalThis.fetch = async () =>
+      new Response(
+        JSON.stringify({
+          ok: true,
+          mode: 'offline_fallback',
+          tier1Error: 'HTTP 503 UNAVAILABLE',
+          tier2Error: '@cf/qwen/qwen3.8-27b (512ms): Invalid JSON',
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      );
+    try {
+      const clientRes = await askFutuAgent({
+        prompt: 'Chấm điểm sổ',
+        intent: 'analyze_daily_ledger',
+        state: { day: 1, money: 500 },
+      });
+      expect(clientRes.mode).toBe('offline_fallback');
+      expect(clientRes.tier2Error).toContain('Invalid JSON');
+      expect(warnSpy).toHaveBeenCalledWith('[FutuAgent] Tier 1 fallback:', 'HTTP 503 UNAVAILABLE');
+      expect(warnSpy).toHaveBeenCalledWith(
+        '[FutuAgent] Tier 2 fallback:',
+        '@cf/qwen/qwen3.8-27b (512ms): Invalid JSON'
+      );
+    } finally {
+      warnSpy.mockRestore();
+      globalThis.fetch = origFetch;
+    }
+  });
 });

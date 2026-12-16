@@ -518,9 +518,10 @@ function futuAgentProxyPlugin() {
       let tier1Error = '';
       let tier1Ms = null;
       if (geminiKey) {
-        const t1Start = Date.now();
-        try {
-          const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
+        const fallbackModel = String(process.env.GEMINI_FALLBACK_MODEL || '').trim();
+        const attemptGemini = async (targetModel) => {
+          const start = Date.now();
+          const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(targetModel)}:generateContent`;
           const resp = await fetchWithTimeout(
             endpoint,
             {
@@ -553,6 +554,7 @@ function futuAgentProxyPlugin() {
             },
             15000
           );
+          const elapsed = Date.now() - start;
           if (resp.ok) {
             const rawJson = await resp.json();
             const parts = Array.isArray(rawJson?.candidates?.[0]?.content?.parts)
@@ -562,18 +564,37 @@ function futuAgentProxyPlugin() {
             const text = (nonThought.length > 0 ? nonThought : parts.map((p) => p?.text || '')).join('');
             const data = extractJson(text);
             if (data && typeof data === 'object') {
-              sendJson(200, { ok: true, mode: 'gemini', model, byok: Boolean(headerKey), data });
-              return;
+              return { ok: true, model: targetModel, data };
             }
-            tier1Ms = Date.now() - t1Start;
-            tier1Error = `Invalid JSON from Gemini (${model}, ${tier1Ms}ms)`;
-          } else {
-            tier1Ms = Date.now() - t1Start;
-            const errTxt = await resp.text().catch(() => resp.statusText);
-            const parsedErr = extractJson(errTxt);
-            const msg = parsedErr?.error?.message || errTxt.slice(0, 140) || resp.statusText;
-            tier1Error = sanitizeErr(`HTTP ${resp.status} (${model}, ${tier1Ms}ms): ${msg}`, geminiKey);
+            return { ok: false, status: 200, elapsed, message: `Invalid JSON from Gemini (${targetModel}, ${elapsed}ms)` };
           }
+          const errTxt = await resp.text().catch(() => resp.statusText);
+          const parsedErr = extractJson(errTxt);
+          const msg = parsedErr?.error?.message || errTxt.slice(0, 140) || resp.statusText;
+          return {
+            ok: false,
+            status: resp.status,
+            elapsed,
+            message: sanitizeErr(`HTTP ${resp.status} (${targetModel}, ${elapsed}ms): ${msg}`, geminiKey),
+          };
+        };
+
+        const t1Start = Date.now();
+        try {
+          let result = await attemptGemini(model);
+          if (!result.ok && (result.status === 503 || result.status === 429 || (fallbackModel && fallbackModel !== model))) {
+            if (result.status === 503 || result.status === 429) {
+              await new Promise((r) => setTimeout(r, 600));
+            }
+            const retryModel = fallbackModel && fallbackModel !== model ? fallbackModel : model;
+            result = await attemptGemini(retryModel);
+          }
+          if (result.ok) {
+            sendJson(200, { ok: true, mode: 'gemini', model: result.model, byok: Boolean(headerKey), data: result.data });
+            return;
+          }
+          tier1Ms = result.elapsed ?? Date.now() - t1Start;
+          tier1Error = result.message;
         } catch (err) {
           tier1Ms = Date.now() - t1Start;
           const isAbort = err?.name === 'AbortError' || /aborted/i.test(String(err?.message || ''));

@@ -3,10 +3,16 @@
 
 const MAX_PAYLOAD_BYTES = 16 * 1024;
 const TIER1_TIMEOUT_MS = 15000;
-const TIER2_TIMEOUT_MS = 15000;
+const TIER1_RETRY_DELAY_MS = 600;
+const TIER2_PRIMARY_TIMEOUT_MS = 10000;
+const TIER2_SECONDARY_TIMEOUT_MS = 8000;
 const DEFAULT_GEMINI_MODEL = 'gemini-3.5-flash-lite';
 const DEFAULT_CF_AI_MODEL = '@cf/qwen/qwen3.8-27b';
 const SECONDARY_CF_AI_MODEL = '@cf/zai-org/glm-4.7-flash';
+
+function sleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
 
 const FUTU_SYSTEM_INSTRUCTION = `You are 福兔 (Phúc Thỏ), a warm, accurate Taiwanese Mandarin (TOCFL) tutor and Taiwanese grocery shop (台灣雜貨店) business advisor for Vietnamese learners.
 
@@ -75,8 +81,11 @@ export function extractJsonFromText(rawText) {
   let text = String(rawText || '').trim();
   if (!text) return null;
 
-  // Strip reasoning tags (e.g. Qwen3 / DeepSeek <think>...</think>)
+  // Strip reasoning tags (e.g. Qwen 3.x / DeepSeek <think>...</think> or stray closing </think>)
   text = text.replace(/<think>[\s\S]*?<\/think>/gi, '').trim();
+  if (/<\/think>/i.test(text)) {
+    text = text.replace(/^[\s\S]*?<\/think>/i, '').trim();
+  }
 
   // Prefer fenced ```json ... ``` or ``` ... ``` block if present
   const fenceMatch = text.match(/```(?:json)?\s*([\s\S]*?)```/i);
@@ -254,7 +263,8 @@ async function callTier1Gemini({ apiKey, model, userPayload }) {
   return parsed;
 }
 
-async function callTier2WorkersAi({ aiBinding, model, userPayload }) {
+async function callTier2WorkersAi({ aiBinding, model, userPayload, timeoutMs = TIER2_PRIMARY_TIMEOUT_MS }) {
+  const startedAt = Date.now();
   const result = await withTimeout(
     aiBinding.run(model, {
       messages: [
@@ -264,7 +274,7 @@ async function callTier2WorkersAi({ aiBinding, model, userPayload }) {
       max_tokens: 1536,
       temperature: 0.35,
     }),
-    TIER2_TIMEOUT_MS,
+    timeoutMs,
     `Workers AI (${model})`
   );
 
@@ -276,7 +286,10 @@ async function callTier2WorkersAi({ aiBinding, model, userPayload }) {
 
   const parsed = extractJsonFromText(raw);
   if (!parsed || typeof parsed !== 'object') {
-    throw new Error('Workers AI returned non-JSON payload');
+    const elapsedMs = Date.now() - startedAt;
+    const err = new Error(`Invalid JSON from Workers AI (${model}, ${elapsedMs}ms)`);
+    err.elapsedMs = elapsedMs;
+    throw err;
   }
   return parsed;
 }
@@ -313,44 +326,86 @@ export async function onRequestPost({ request, env }) {
     const serverGeminiKey = String(env?.GEMINI_API_KEY || '').trim();
     const geminiKey = userGeminiKey || serverGeminiKey;
     const geminiModel = String(env?.GEMINI_MODEL || DEFAULT_GEMINI_MODEL).trim() || DEFAULT_GEMINI_MODEL;
+    const geminiFallbackModel = String(env?.GEMINI_FALLBACK_MODEL || '').trim();
 
     let tier1Error = '';
     let tier1Ms = null;
     if (geminiKey) {
       const t1Start = Date.now();
+      let activeModel = geminiModel;
       try {
         const data = await callTier1Gemini({
           apiKey: geminiKey,
-          model: geminiModel,
+          model: activeModel,
           userPayload,
         });
         return jsonResp({
           ok: true,
           mode: 'gemini',
-          model: geminiModel,
+          model: activeModel,
           byok: Boolean(userGeminiKey),
           data,
         });
-      } catch (err) {
-        tier1Ms = Number.isFinite(err?.elapsedMs) ? err.elapsedMs : Date.now() - t1Start;
-        const isAbort = err?.name === 'AbortError' || /aborted|timeout/i.test(String(err?.message || ''));
+      } catch (firstErr) {
+        const isTransient = firstErr?.status === 503 || firstErr?.status === 429;
+        const hasFallbackModel = Boolean(geminiFallbackModel && geminiFallbackModel !== activeModel);
+        let finalErr = firstErr;
+
+        if (isTransient || hasFallbackModel) {
+          const retryModel = hasFallbackModel ? geminiFallbackModel : activeModel;
+          if (isTransient) {
+            await sleep(TIER1_RETRY_DELAY_MS);
+          }
+          try {
+            activeModel = retryModel;
+            const retryData = await callTier1Gemini({
+              apiKey: geminiKey,
+              model: retryModel,
+              userPayload,
+            });
+            return jsonResp({
+              ok: true,
+              mode: 'gemini',
+              model: retryModel,
+              retried: true,
+              byok: Boolean(userGeminiKey),
+              data: retryData,
+            });
+          } catch (retryErr) {
+            finalErr = retryErr;
+          }
+        }
+
+        tier1Ms = Number.isFinite(finalErr?.elapsedMs) ? finalErr.elapsedMs : Date.now() - t1Start;
+        const isAbort = finalErr?.name === 'AbortError' || /aborted|timeout/i.test(String(finalErr?.message || ''));
         const enrichedErr = isAbort
-          ? `Timeout after ${tier1Ms}ms (limit ${TIER1_TIMEOUT_MS}ms, ${geminiModel})`
-          : err;
+          ? `Timeout after ${tier1Ms}ms (limit ${TIER1_TIMEOUT_MS}ms, ${activeModel})`
+          : finalErr;
         tier1Error = sanitizeTier1Error(enrichedErr, geminiKey);
       }
     }
 
-    // Tier 2: Cloudflare Workers AI binding (env.AI) — default Qwen 3.8 27B with GLM-4.7-Flash fallback
+    // Tier 2: Cloudflare Workers AI binding (env.AI) — Qwen 3.8 27B with secondary GLM-4.7-Flash fallback
+    let tier2Error = '';
+    let tier2Ms = null;
     if (env?.AI && typeof env.AI.run === 'function') {
-      const overrideModel = String(env?.CF_AI_MODEL || '').trim();
-      const cfModels = overrideModel ? [overrideModel] : [DEFAULT_CF_AI_MODEL, SECONDARY_CF_AI_MODEL];
-      for (const cfModel of cfModels) {
+      const primaryCfModel = String(env?.CF_AI_MODEL || DEFAULT_CF_AI_MODEL).trim() || DEFAULT_CF_AI_MODEL;
+      const secondaryCfModel =
+        String(env?.CF_AI_FALLBACK_MODEL || SECONDARY_CF_AI_MODEL).trim() || SECONDARY_CF_AI_MODEL;
+      const cfModels = Array.from(new Set([primaryCfModel, secondaryCfModel].filter(Boolean)));
+      const t2Start = Date.now();
+      const t2ErrParts = [];
+
+      for (let idx = 0; idx < cfModels.length; idx++) {
+        const cfModel = cfModels[idx];
+        const attemptStart = Date.now();
+        const attemptTimeoutMs = idx === 0 ? TIER2_PRIMARY_TIMEOUT_MS : TIER2_SECONDARY_TIMEOUT_MS;
         try {
           const data = await callTier2WorkersAi({
             aiBinding: env.AI,
             model: cfModel,
             userPayload,
+            timeoutMs: attemptTimeoutMs,
           });
           const respPayload = {
             ok: true,
@@ -361,9 +416,16 @@ export async function onRequestPost({ request, env }) {
           if (tier1Error) respPayload.tier1Error = tier1Error;
           if (tier1Ms !== null) respPayload.tier1Ms = tier1Ms;
           return jsonResp(respPayload);
-        } catch {
-          // Try secondary Workers AI model or fall through cleanly to Tier 3 (Offline Fallback)
+        } catch (err) {
+          const elapsedMs = Number.isFinite(err?.elapsedMs) ? err.elapsedMs : Date.now() - attemptStart;
+          const reason = sanitizeTier1Error(err, geminiKey);
+          t2ErrParts.push(`${cfModel} (${elapsedMs}ms): ${reason}`);
         }
+      }
+
+      if (t2ErrParts.length > 0) {
+        tier2Ms = Date.now() - t2Start;
+        tier2Error = sanitizeTier1Error(t2ErrParts.join(' | '), geminiKey);
       }
     }
 
@@ -374,6 +436,8 @@ export async function onRequestPost({ request, env }) {
     };
     if (tier1Error) fallbackPayload.tier1Error = tier1Error;
     if (tier1Ms !== null) fallbackPayload.tier1Ms = tier1Ms;
+    if (tier2Error) fallbackPayload.tier2Error = tier2Error;
+    if (tier2Ms !== null) fallbackPayload.tier2Ms = tier2Ms;
     return jsonResp(fallbackPayload);
   } catch {
     return jsonResp({

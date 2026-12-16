@@ -1,4 +1,4 @@
-# QA Test Matrix — 台灣雜貨店大亨 (77 Test Cases: `TC-01` – `TC-77`)
+# QA Test Matrix — 台灣雜貨店大亨 (78 Test Cases: `TC-01` – `TC-78`)
 
 | ID | Category | Test Case Description | Expected Result | Automated Coverage |
 |---|---|---|---|---|
@@ -79,3 +79,4 @@
 | **TC-75** | Cloud Save Cap & Privacy | `<= 64 KB` Cap (`413`), BYOK Secret Exclusion & 180-Day Rolling TTL | Payloads `> 64 KB` return `413`; BYOK API keys are excluded from `exportSaveDatabase()` and stripped server-side by `stripForbiddenSecretFields()`; KV writes pass `expirationTtl: 15552000`. | `tests/unit/cloudSync.test.js` + `functions/api/cloud-sync.js` + `localDb.js` |
 | **TC-76** | KV Fallback & Round-Trip | Unbound KV `kv_not_configured` Handling, `push`/`pull` Round-Trip & Hard Reset Wipe | Unbound `env.SAVE_SYNC_KV` returns HTTP `200 { ok: false, mode: "kv_not_configured" }`; `pushCloudSave` → `pullCloudSave` restores sanitized state cleanly; `hardResetGame()` clears all `futu_cloud_sync_*` `localStorage` keys. | `tests/unit/cloudSync.test.js` + `cloudSync.js` + `localDb.js` |
 | **TC-77** | Cross-Device Cloud Sync E2E | Desktop (`1366×768`) & Mobile (`390×844`, `hasTouch`) Generate → Push → Link → Confirm Pull | Device A generates Sync Code & pushes save; fresh Device B links Sync Code, previews Cloud-vs-Local confirmation (`Ngày 5 · NT$4,200`), confirms overwrite, and restores progress with `0` console errors & `0` viewport overflow. | `tests/e2e/cloud-sync.spec.js` + `modalsView.js` + `cloudSync.js` |
+| **TC-78** | Tier-1 `503` Retry & Tier-2 Diagnostics | `600ms` Retry on `HTTP 503`/`429`, Qwen `<think>` Stripping & Sanitized `tier2Error` | Gemini `503` retries once after `600ms` (`retried: true`); Qwen `<think>...</think>` + Markdown fences parse cleanly; dual Tier-1/Tier-2 failure returns key-free `tier1Error` + `tier2Error` + `tier2Ms` and logs `console.warn('[FutuAgent] Tier 2 fallback:', tier2Error)`. | `tests/unit/futuAgent.test.js` + `functions/api/futu-agent.js` + `futuAgent.js` |

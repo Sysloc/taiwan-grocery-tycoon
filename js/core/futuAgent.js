@@ -563,7 +563,7 @@ export function validateFutuResponse(raw, state = {}) {
   };
 }
 
-export async function askFutuAgent({ prompt = '', intent = '', state = {}, timeoutMs = 32000 } = {}) {
+export async function askFutuAgent({ prompt = '', intent = '', state = {}, timeoutMs = 35000 } = {}) {
   const contextSnapshot = buildFutuContextSnapshot(state);
   const byokKey = getUserGeminiKey();
   const headers = { 'Content-Type': 'application/json' };
@@ -575,6 +575,7 @@ export async function askFutuAgent({ prompt = '', intent = '', state = {}, timeo
   const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
 
   let tier1Error = '';
+  let tier2Error = '';
 
   try {
     const resp = await fetch('/api/futu-agent', {
@@ -596,6 +597,10 @@ export async function askFutuAgent({ prompt = '', intent = '', state = {}, timeo
           tier1Error = String(json.tier1Error);
           console.warn('[FutuAgent] Tier 1 fallback:', tier1Error);
         }
+        if (json?.tier2Error) {
+          tier2Error = String(json.tier2Error);
+          console.warn('[FutuAgent] Tier 2 fallback:', tier2Error);
+        }
         if ((json?.mode === 'gemini' || json?.mode === 'workers_ai') && json?.data) {
           const validated = validateFutuResponse(json.data, state);
           return {
@@ -604,6 +609,7 @@ export async function askFutuAgent({ prompt = '', intent = '', state = {}, timeo
             model: json.model || '',
             byok: Boolean(json.byok),
             ...(tier1Error ? { tier1Error } : {}),
+            ...(tier2Error ? { tier2Error } : {}),
           };
         }
       }
@@ -622,5 +628,6 @@ export async function askFutuAgent({ prompt = '', intent = '', state = {}, timeo
     model: 'deterministic-local',
     byok: false,
     ...(tier1Error ? { tier1Error } : {}),
+    ...(tier2Error ? { tier2Error } : {}),
   };
 }
