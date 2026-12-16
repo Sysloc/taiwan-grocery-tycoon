@@ -413,8 +413,153 @@ function internetTimeProxyPlugin() {
   };
 }
 
+function futuAgentProxyPlugin() {
+  const MAX_PAYLOAD_BYTES = 16 * 1024;
+  const DEFAULT_GEMINI_MODEL = 'gemini-2.5-flash';
+  const SYSTEM_PROMPT = `You are 福兔 (Phúc Thỏ), a warm, concise Taiwanese Mandarin (TOCFL) tutor and Taiwanese grocery shop (台灣雜貨店) business advisor for Vietnamese learners. Use 100% Traditional Chinese (繁體中文), NT$ currency, and TOCFL levels. Reply in friendly Vietnamese and return ONLY valid JSON with keys: mood, reply_vi, study_cards, tool_proposal, quick_replies.`;
+
+  const handler = async (req, res, next) => {
+    const reqPath = (req.url || '').split('?')[0];
+    if (reqPath !== '/api/futu-agent') {
+      next();
+      return;
+    }
+
+    const sendJson = (status, payload) => {
+      res.statusCode = status;
+      res.setHeader('Content-Type', 'application/json; charset=utf-8');
+      res.setHeader('Cache-Control', 'no-store');
+      res.end(JSON.stringify(payload));
+    };
+
+    const method = (req.method || 'GET').toUpperCase();
+    if (method !== 'POST') {
+      sendJson(405, { ok: false, error: 'Method not allowed' });
+      return;
+    }
+
+    try {
+      const contentLen = Number(req.headers['content-length'] || 0);
+      if (Number.isFinite(contentLen) && contentLen > MAX_PAYLOAD_BYTES) {
+        sendJson(413, { ok: false, error: 'Payload exceeds 16 KB limit' });
+        return;
+      }
+
+      const bodyBuffer = await new Promise((resolve, reject) => {
+        const chunks = [];
+        let total = 0;
+        let exceeded = false;
+        req.on('data', (c) => {
+          const buf = Buffer.isBuffer(c) ? c : Buffer.from(c);
+          total += buf.length;
+          if (total > MAX_PAYLOAD_BYTES) {
+            exceeded = true;
+            return;
+          }
+          chunks.push(buf);
+        });
+        req.on('end', () => {
+          if (exceeded) reject(Object.assign(new Error('Payload too large'), { code: 413 }));
+          else resolve(Buffer.concat(chunks));
+        });
+        req.on('error', reject);
+      });
+
+      if (bodyBuffer.length > MAX_PAYLOAD_BYTES) {
+        sendJson(413, { ok: false, error: 'Payload exceeds 16 KB limit' });
+        return;
+      }
+
+      let parsedBody;
+      try {
+        parsedBody = bodyBuffer.length > 0 ? JSON.parse(bodyBuffer.toString('utf-8')) : {};
+      } catch {
+        sendJson(400, { ok: false, error: 'Invalid JSON body' });
+        return;
+      }
+
+      const headerKey = String(req.headers['x-user-gemini-key'] || '').trim();
+      const envKey = String(process.env.GEMINI_API_KEY || '').trim();
+      const geminiKey = headerKey || envKey;
+      const model = String(process.env.GEMINI_MODEL || DEFAULT_GEMINI_MODEL).trim() || DEFAULT_GEMINI_MODEL;
+
+      if (geminiKey) {
+        try {
+          const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(geminiKey)}`;
+          const resp = await fetchWithTimeout(
+            endpoint,
+            {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                system_instruction: { parts: [{ text: SYSTEM_PROMPT }] },
+                contents: [
+                  {
+                    role: 'user',
+                    parts: [
+                      {
+                        text: JSON.stringify({
+                          prompt: String(parsedBody?.prompt || '').trim().slice(0, 600),
+                          intent: String(parsedBody?.intent || 'general').trim().slice(0, 64),
+                          contextSnapshot: parsedBody?.contextSnapshot || {},
+                        }),
+                      },
+                    ],
+                  },
+                ],
+                generationConfig: {
+                  responseMimeType: 'application/json',
+                  temperature: 0.35,
+                  maxOutputTokens: 1024,
+                },
+              }),
+            },
+            9500
+          );
+          if (resp.ok) {
+            const rawJson = await resp.json();
+            const text = rawJson?.candidates?.[0]?.content?.parts?.map((p) => p.text || '').join('') || '';
+            const clean = text.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/i, '').trim();
+            const data = JSON.parse(clean);
+            if (data && typeof data === 'object') {
+              sendJson(200, { ok: true, mode: 'gemini', model, byok: Boolean(headerKey), data });
+              return;
+            }
+          }
+        } catch {
+          // Gracefully fall back to offline_fallback
+        }
+      }
+
+      sendJson(200, { ok: true, mode: 'offline_fallback' });
+    } catch (err) {
+      if (err?.code === 413) {
+        sendJson(413, { ok: false, error: 'Payload exceeds 16 KB limit' });
+        return;
+      }
+      sendJson(200, { ok: true, mode: 'offline_fallback' });
+    }
+  };
+
+  return {
+    name: 'futu-agent-proxy',
+    configureServer(server) {
+      server.middlewares.use((req, res, next) => void handler(req, res, next));
+    },
+    configurePreviewServer(server) {
+      server.middlewares.use((req, res, next) => void handler(req, res, next));
+    },
+  };
+}
+
 export default defineConfig({
-  plugins: [taiwanNewsProxyPlugin(), internetTimeProxyPlugin(), localDiskDbPlugin(), copySeasonalThemesPlugin()],
+  plugins: [
+    taiwanNewsProxyPlugin(),
+    internetTimeProxyPlugin(),
+    futuAgentProxyPlugin(),
+    localDiskDbPlugin(),
+    copySeasonalThemesPlugin(),
+  ],
   build: {
     rollupOptions: {
       output: {

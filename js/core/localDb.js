@@ -5,6 +5,7 @@ import { generateDailyQuests, normalizeDailyQuest } from '../data/quests.js';
 const IDB_KEY = 'jinlu_local_db_v2';
 const LS_BACKUP_KEY = 'jinlu_local_db_v2_backup';
 const LEGACY_LS_KEY = 'taiwan-zahuodian-save-v1';
+export const FUTU_BYOK_STORAGE_KEY = 'futu_user_gemini_api_key_v1';
 
 let isCloudStaticMode = false;
 
@@ -146,6 +147,10 @@ export function migrateAndSanitizeDatabase(rawDb) {
 export function exportSaveJson(state) {
   const db = buildStructuredDb(state);
   return JSON.stringify(db, null, 2);
+}
+
+export function exportSaveDatabase(state) {
+  return exportSaveJson(state);
 }
 
 export function validateSaveJson(rawInput) {
@@ -524,8 +529,10 @@ export async function hardResetHybridLocalDb() {
           (k === IDB_KEY ||
             k === LS_BACKUP_KEY ||
             k === LEGACY_LS_KEY ||
+            k === FUTU_BYOK_STORAGE_KEY ||
             k.startsWith('jinlu_') ||
-            k.startsWith('taiwan-zahuodian-'))
+            k.startsWith('taiwan-zahuodian-') ||
+            k.startsWith('futu_user_'))
         ) {
           keysToRemove.push(k);
         }
@@ -535,6 +542,7 @@ export async function hardResetHybridLocalDb() {
       }
       window.localStorage.removeItem(LS_BACKUP_KEY);
       window.localStorage.removeItem(LEGACY_LS_KEY);
+      window.localStorage.removeItem(FUTU_BYOK_STORAGE_KEY);
     }
   } catch {
     // Ignore

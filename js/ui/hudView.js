@@ -73,6 +73,11 @@ export function renderHud(container, callbacks) {
             <span>${completedQuestsCount}/3</span>
           </button>
 
+          <button type="button" data-action="open-futu" aria-label="Hỏi trợ lý AI Phúc Thỏ 問福兔" class="hud-soft-pill futu-hud-trigger" style="background:#FEF3C7;color:#7C2D12;border-color:#B45309;font-size:14px;" title="Hỏi trợ lý AI Phúc Thỏ (問福兔) — Gia sư TOCFL &amp; Cố vấn tiệm">
+            <span>🐰</span>
+            <span class="font-hanzi hud-label-desktop">問福兔</span>
+          </button>
+
           <button type="button" data-action="open-notebook" aria-label="Mở Sổ từ vựng 生詞本" class="hud-soft-pill" style="background:#E6F7EF;color:#145A3E;font-size:14px;" title="${escapeHtml(tocflMeta.tocflLabel)} · Tích luỹ ${tocflTotal.toLocaleString()}/${wordsTarget.toLocaleString()} từ TOCFL — Bấm mở 生詞本">
             <span>📖</span>
             <span class="hud-label-compact">${escapeHtml(tocflMeta.tocflCode)}</span>
@@ -159,6 +164,9 @@ export function renderHud(container, callbacks) {
     } else if (action === 'open-quests') {
       soundEngine.playSfx('open');
       callbacks.onOpenQuests();
+    } else if (action === 'open-futu') {
+      soundEngine.playSfx('open');
+      callbacks.onOpenFutu?.();
     } else if (action === 'open-notebook') {
       soundEngine.playSfx('open');
       callbacks.onOpenNotebook();

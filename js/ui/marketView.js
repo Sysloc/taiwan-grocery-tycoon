@@ -55,6 +55,49 @@ export function resetMarketViewSession() {
   mkt.initDay = -1;
 }
 
+/**
+ * Safely applies a validated 福兔 restock proposal into the Market cart UI
+ * WITHOUT spending money or mutating persisted game state.
+ */
+export function applyFutuRestockProposalToMarket(proposal, s = getState()) {
+  if (!proposal || proposal.blocked || s?.hasRestockedToday) return false;
+  const items = Array.isArray(proposal.items) ? proposal.items : [];
+  if (items.length === 0) return false;
+
+  const unlockedSet = new Set(s?.unlockedCategories || ['fruits', 'drinks']);
+  const learnedMap = s?.learnedWords || {};
+  const nextNewIds = [];
+  const nextCart = {};
+
+  for (const entry of items) {
+    const id = entry?.id;
+    const vocab = id ? VOCAB_MAP[id] : null;
+    if (!vocab || !unlockedSet.has(vocab.category)) continue;
+    const qty = Math.max(0, Math.floor(Number(entry.qty) || 0));
+    if (qty <= 0) continue;
+
+    if (!learnedMap[id]) {
+      if (nextNewIds.length < 5 && !nextNewIds.includes(id)) {
+        nextNewIds.push(id);
+        nextCart[id] = qty;
+      }
+    } else {
+      nextCart[id] = qty;
+    }
+  }
+
+  if (nextNewIds.length === 0 && Object.keys(nextCart).length === 0) return false;
+
+  mkt.initDay = s.day;
+  mkt.showDay1Intro = false;
+  mkt.selectedNewIds = nextNewIds;
+  mkt.cartQuantities = nextCart;
+  mkt.autoRestockedOnce = true;
+  mkt.autoRestockedCount = Object.keys(nextCart).length;
+  mkt.step = nextNewIds.length > 0 ? 'shopping_list' : 'restock';
+  return true;
+}
+
 export function isItemOnClearance(itemId, s) {
   return (s?.day ?? 1) >= 2 && Array.isArray(s?.yesterdayLeftoverIds) && s.yesterdayLeftoverIds.includes(itemId);
 }
