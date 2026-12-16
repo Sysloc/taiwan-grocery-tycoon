@@ -416,7 +416,38 @@ function internetTimeProxyPlugin() {
 function futuAgentProxyPlugin() {
   const MAX_PAYLOAD_BYTES = 16 * 1024;
   const DEFAULT_GEMINI_MODEL = 'gemini-2.5-flash';
-  const SYSTEM_PROMPT = `You are 福兔 (Phúc Thỏ), a warm, concise Taiwanese Mandarin (TOCFL) tutor and Taiwanese grocery shop (台灣雜貨店) business advisor for Vietnamese learners. Use 100% Traditional Chinese (繁體中文), NT$ currency, and TOCFL levels. Reply in friendly Vietnamese and return ONLY valid JSON with keys: mood, reply_vi, study_cards, tool_proposal, quick_replies.`;
+  const SYSTEM_PROMPT = `You are 福兔 (Phúc Thỏ), a warm, accurate Taiwanese Mandarin (TOCFL) tutor and Taiwanese grocery shop (台灣雜貨店) business advisor for Vietnamese learners. Use 100% Traditional Chinese (繁體中文), NT$ currency, accurate Taiwan meanings (never confuse 菠蘿 with papaya), and include accurate 注音符號 on every study_cards item. Reply in friendly Vietnamese and return ONLY valid JSON with keys: mood, reply_vi, study_cards, tool_proposal, quick_replies.`;
+
+  const sanitizeErr = (err, key) => {
+    let msg = String(err?.message || err || 'Tier 1 error');
+    if (key) msg = msg.split(key).join('[REDACTED]');
+    return msg
+      .replace(/AIza[0-9A-Za-z_-]{10,}/g, '[REDACTED]')
+      .replace(/([?&]key=)[^&\s"']+/gi, '$1[REDACTED]')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .slice(0, 220);
+  };
+
+  const extractJson = (rawText) => {
+    let text = String(rawText || '').replace(/<think>[\s\S]*?<\/think>/gi, '').trim();
+    const fence = text.match(/```(?:json)?\s*([\s\S]*?)```/i);
+    const candidate = fence ? fence[1].trim() : text;
+    try {
+      return JSON.parse(candidate);
+    } catch {
+      const start = candidate.indexOf('{');
+      const end = candidate.lastIndexOf('}');
+      if (start >= 0 && end > start) {
+        try {
+          return JSON.parse(candidate.slice(start, end + 1));
+        } catch {
+          return null;
+        }
+      }
+      return null;
+    }
+  };
 
   const handler = async (req, res, next) => {
     const reqPath = (req.url || '').split('?')[0];
@@ -483,16 +514,20 @@ function futuAgentProxyPlugin() {
       const geminiKey = headerKey || envKey;
       const model = String(process.env.GEMINI_MODEL || DEFAULT_GEMINI_MODEL).trim() || DEFAULT_GEMINI_MODEL;
 
+      let tier1Error = '';
       if (geminiKey) {
         try {
-          const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(geminiKey)}`;
+          const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
           const resp = await fetchWithTimeout(
             endpoint,
             {
               method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
+              headers: {
+                'Content-Type': 'application/json',
+                'x-goog-api-key': geminiKey,
+              },
               body: JSON.stringify({
-                system_instruction: { parts: [{ text: SYSTEM_PROMPT }] },
+                systemInstruction: { parts: [{ text: SYSTEM_PROMPT }] },
                 contents: [
                   {
                     role: 'user',
@@ -510,28 +545,39 @@ function futuAgentProxyPlugin() {
                 generationConfig: {
                   responseMimeType: 'application/json',
                   temperature: 0.35,
-                  maxOutputTokens: 1024,
+                  maxOutputTokens: 2048,
                 },
               }),
             },
-            9500
+            14000
           );
           if (resp.ok) {
             const rawJson = await resp.json();
-            const text = rawJson?.candidates?.[0]?.content?.parts?.map((p) => p.text || '').join('') || '';
-            const clean = text.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/i, '').trim();
-            const data = JSON.parse(clean);
+            const parts = Array.isArray(rawJson?.candidates?.[0]?.content?.parts)
+              ? rawJson.candidates[0].content.parts
+              : [];
+            const nonThought = parts.filter((p) => !p?.thought && typeof p?.text === 'string').map((p) => p.text);
+            const text = (nonThought.length > 0 ? nonThought : parts.map((p) => p?.text || '')).join('');
+            const data = extractJson(text);
             if (data && typeof data === 'object') {
               sendJson(200, { ok: true, mode: 'gemini', model, byok: Boolean(headerKey), data });
               return;
             }
+            tier1Error = `Invalid JSON from Gemini (${model})`;
+          } else {
+            const errTxt = await resp.text().catch(() => resp.statusText);
+            const parsedErr = extractJson(errTxt);
+            const msg = parsedErr?.error?.message || errTxt.slice(0, 140) || resp.statusText;
+            tier1Error = sanitizeErr(`HTTP ${resp.status} (${model}): ${msg}`, geminiKey);
           }
-        } catch {
-          // Gracefully fall back to offline_fallback
+        } catch (err) {
+          tier1Error = sanitizeErr(err, geminiKey);
         }
       }
 
-      sendJson(200, { ok: true, mode: 'offline_fallback' });
+      const fallback = { ok: true, mode: 'offline_fallback' };
+      if (tier1Error) fallback.tier1Error = tier1Error;
+      sendJson(200, fallback);
     } catch (err) {
       if (err?.code === 413) {
         sendJson(413, { ok: false, error: 'Payload exceeds 16 KB limit' });

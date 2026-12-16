@@ -4,7 +4,3 @@ pages_build_output_dir = "dist"
 
 [ai]
 binding = "AI"
-
-[vars]
-GEMINI_MODEL = "gemini-2.5-flash"
-CF_AI_MODEL = "@cf/meta/llama-3.3-70b-instruct-fp8-fast"

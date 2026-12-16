@@ -1,6 +1,6 @@
 // js/ui/futuDrawerView.js — Context-aware 福兔 (Phúc Thỏ) AI Assistant Slide-Over Drawer / Bottom Sheet
 import { escapeHtml, formatNTD } from '../core/format.js';
-import { askFutuAgent } from '../core/futuAgent.js';
+import { askFutuAgent, enrichZhuyin } from '../core/futuAgent.js';
 import { soundEngine } from '../core/soundEngine.js';
 import { getState, recordWordPractice, setScreen } from '../core/state.js';
 import { applyFutuRestockProposalToMarket } from './marketView.js';
@@ -60,13 +60,14 @@ function getContextualQuickChips(s, ui) {
 function renderPhoneticsLine(item, s) {
   const mode = s.phoneticMode || (s.showZhuyin ? 'both' : 'pinyin');
   const showPy = mode !== 'zhuyin' && Boolean(item.pinyin);
-  const showZy = s.showZhuyin && mode !== 'pinyin' && Boolean(item.zhuyin);
+  const resolvedZhuyin = item.zhuyin || enrichZhuyin(item);
+  const showZy = s.showZhuyin && mode !== 'pinyin' && Boolean(resolvedZhuyin);
   const parts = [];
   if (showPy) {
     parts.push(`<span class="futu-pinyin">${escapeHtml(item.pinyin)}</span>`);
   }
   if (showZy) {
-    parts.push(`<span class="font-hanzi futu-zhuyin">${escapeHtml(item.zhuyin)}</span>`);
+    parts.push(`<span class="font-hanzi futu-zhuyin">${escapeHtml(resolvedZhuyin)}</span>`);
   }
   return parts.length > 0 ? `<div class="futu-phonetic-row">${parts.join(' · ')}</div>` : '';
 }
@@ -370,7 +371,7 @@ export function renderFutuDrawer(container, ui, actions = {}) {
             <div>
               <div class="font-signboard" style="font-size:15.5px;color:var(--accent-main);">你好！Mình là 福兔 (Phúc Thỏ)</div>
               <div style="font-size:12.5px;line-height:1.45;color:#3B2313;">
-                Gia sư TOCFL <strong>繁體中文</strong> &amp; cố vấn tiệm tạp hoá của bạn. Chọn nhanh gợi ý bên dưới hoặc gõ câu hỏi nhé!
+                Gia sư TOCFL <strong>繁體中文</strong> &amp; cố vấn tiệm tạp hoá của bạn. Chọn nhanh gợi ý ở trên hoặc gõ câu hỏi nhé!
               </div>
             </div>
           </div>

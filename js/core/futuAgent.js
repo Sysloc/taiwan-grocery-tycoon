@@ -17,6 +17,7 @@ import {
   FUTU_MAX_NEW_ITEMS_PER_DAY,
   getSortedWeakWords,
 } from './futuOfflineFallback.js';
+import { convertPinyinToZhuyin } from './liveNews.js';
 import { FUTU_BYOK_STORAGE_KEY } from './localDb.js';
 
 export { FUTU_BYOK_STORAGE_KEY };
@@ -178,6 +179,42 @@ export function buildFutuContextSnapshot(state = {}) {
   };
 }
 
+const BOPOMOFO_RE = /[\u3105-\u3129]/;
+
+/**
+ * Ensures any study card or word explanation carries accurate Taiwanese 注音符號:
+ * 1) Keeps existing valid Bopomofo zhuyin,
+ * 2) Looks up local vocabulary.js by id or hanzi,
+ * 3) Falls back to Pinyin-to-Zhuyin conversion.
+ */
+export function enrichZhuyin({ id = '', zh = '', pinyin = '', zhuyin = '' } = {}) {
+  const cleanExisting = sanitizeFutuText(zhuyin || '');
+  if (BOPOMOFO_RE.test(cleanExisting)) {
+    return cleanExisting;
+  }
+
+  const cleanId = String(id || '').trim();
+  const cleanZh = sanitizeFutuText(zh || '');
+  const vocabItem =
+    (cleanId && VOCAB_MAP[cleanId]) ||
+    (cleanZh && VOCABULARY.find((v) => v.hanzi === cleanZh)) ||
+    null;
+
+  if (vocabItem?.zhuyin && BOPOMOFO_RE.test(vocabItem.zhuyin)) {
+    return vocabItem.zhuyin;
+  }
+
+  const pySource = sanitizeFutuText(pinyin || vocabItem?.pinyin || '');
+  if (pySource) {
+    const converted = convertPinyinToZhuyin(pySource);
+    if (BOPOMOFO_RE.test(converted)) {
+      return converted;
+    }
+  }
+
+  return cleanExisting;
+}
+
 function validateStudyCard(rawCard) {
   if (!rawCard || typeof rawCard !== 'object') return null;
   const vocabItem =
@@ -203,11 +240,19 @@ function validateStudyCard(rawCard) {
       }))
     : [];
 
+  const pinyin = sanitizeFutuText(vocabItem?.pinyin || rawCard.pinyin || breakdown?.pinyin || '');
+  const zhuyin = enrichZhuyin({
+    id: vocabItem?.id || rawCard.id,
+    zh,
+    pinyin,
+    zhuyin: rawCard.zhuyin || vocabItem?.zhuyin || breakdown?.zhuyin || '',
+  });
+
   return {
     id: vocabItem?.id || (rawCard.id ? sanitizeFutuText(rawCard.id) : undefined),
     zh,
-    pinyin: sanitizeFutuText(vocabItem?.pinyin || rawCard.pinyin || breakdown?.pinyin || ''),
-    zhuyin: sanitizeFutuText(vocabItem?.zhuyin || rawCard.zhuyin || breakdown?.zhuyin || ''),
+    pinyin,
+    zhuyin,
     meaning_vi: sanitizeFutuText(vocabItem?.meaning_vi || rawCard.meaning_vi || breakdown?.meaning_vi || ''),
     radicals,
     mnemonic_vi: sanitizeFutuText(rawCard.mnemonic_vi || breakdown?.mnemonic_vi || vocabItem?.mnemonic_vi || ''),
@@ -342,12 +387,20 @@ function validateExplainWordProposal(proposal, state) {
     name_vi: sanitizeFutuText(r.name_vi),
   }));
 
+  const pinyin = sanitizeFutuText(targetVocab?.pinyin || proposal?.pinyin || radicalData?.pinyin || '');
+  const zhuyin = enrichZhuyin({
+    id: targetVocab?.id,
+    zh,
+    pinyin,
+    zhuyin: proposal?.zhuyin || targetVocab?.zhuyin || radicalData?.zhuyin || '',
+  });
+
   return {
     type: 'explain_word_taiwan',
     itemId: targetVocab?.id || null,
     zh,
-    pinyin: sanitizeFutuText(targetVocab?.pinyin || proposal?.pinyin || radicalData?.pinyin || ''),
-    zhuyin: sanitizeFutuText(targetVocab?.zhuyin || proposal?.zhuyin || radicalData?.zhuyin || ''),
+    pinyin,
+    zhuyin,
     meaning_vi: sanitizeFutuText(targetVocab?.meaning_vi || proposal?.meaning_vi || radicalData?.meaning_vi || ''),
     radicals,
     mnemonic_vi: sanitizeFutuText(radicalData?.mnemonic_vi || proposal?.mnemonic_vi || targetVocab?.mnemonic_vi || ''),
@@ -386,12 +439,21 @@ function validateDrillProposal(proposal, state) {
     const hasCorrect = options.some((o) => o.id === correctId);
     if (!hasCorrect) continue;
 
+    const qZh = sanitizeFutuText(vocab?.hanzi || q.zh || '');
+    const qPy = sanitizeFutuText(vocab?.pinyin || q.pinyin || '');
+    const qZy = enrichZhuyin({
+      id: vocab?.id,
+      zh: qZh,
+      pinyin: qPy,
+      zhuyin: q.zhuyin || vocab?.zhuyin || '',
+    });
+
     validQuestions.push({
       itemId: vocab?.id || null,
-      zh: sanitizeFutuText(vocab?.hanzi || q.zh || ''),
-      pinyin: sanitizeFutuText(vocab?.pinyin || q.pinyin || ''),
-      zhuyin: sanitizeFutuText(vocab?.zhuyin || q.zhuyin || ''),
-      prompt_vi: sanitizeFutuText(q.prompt_vi || `Chọn nghĩa đúng cho 「${vocab?.hanzi || q.zh || ''}」`),
+      zh: qZh,
+      pinyin: qPy,
+      zhuyin: qZy,
+      prompt_vi: sanitizeFutuText(q.prompt_vi || `Chọn nghĩa đúng cho 「${qZh}」`),
       options,
       correctOptionId: correctId,
       explanation_vi: sanitizeFutuText(
@@ -488,7 +550,7 @@ export function validateFutuResponse(raw, state = {}) {
   };
 }
 
-export async function askFutuAgent({ prompt = '', intent = '', state = {}, timeoutMs = 11000 } = {}) {
+export async function askFutuAgent({ prompt = '', intent = '', state = {}, timeoutMs = 18000 } = {}) {
   const contextSnapshot = buildFutuContextSnapshot(state);
   const byokKey = getUserGeminiKey();
   const headers = { 'Content-Type': 'application/json' };
@@ -498,6 +560,8 @@ export async function askFutuAgent({ prompt = '', intent = '', state = {}, timeo
 
   const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
   const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
+
+  let tier1Error = '';
 
   try {
     const resp = await fetch('/api/futu-agent', {
@@ -515,6 +579,10 @@ export async function askFutuAgent({ prompt = '', intent = '', state = {}, timeo
       const ct = resp.headers?.get?.('content-type') || '';
       if (ct.includes('application/json')) {
         const json = await resp.json();
+        if (json?.tier1Error) {
+          tier1Error = String(json.tier1Error);
+          console.warn('[FutuAgent] Tier 1 fallback:', tier1Error);
+        }
         if ((json?.mode === 'gemini' || json?.mode === 'workers_ai') && json?.data) {
           const validated = validateFutuResponse(json.data, state);
           return {
@@ -522,6 +590,7 @@ export async function askFutuAgent({ prompt = '', intent = '', state = {}, timeo
             mode: json.mode,
             model: json.model || '',
             byok: Boolean(json.byok),
+            ...(tier1Error ? { tier1Error } : {}),
           };
         }
       }
@@ -539,5 +608,6 @@ export async function askFutuAgent({ prompt = '', intent = '', state = {}, timeo
     mode: 'offline_fallback',
     model: 'deterministic-local',
     byok: false,
+    ...(tier1Error ? { tier1Error } : {}),
   };
 }

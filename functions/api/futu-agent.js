@@ -3,17 +3,19 @@
 
 const MAX_PAYLOAD_BYTES = 16 * 1024;
 const DEFAULT_GEMINI_MODEL = 'gemini-2.5-flash';
-const DEFAULT_CF_AI_MODEL = '@cf/meta/llama-3.3-70b-instruct-fp8-fast';
+const DEFAULT_CF_AI_MODEL = '@cf/qwen/qwen3-30b-a3b-fp8';
 
-const FUTU_SYSTEM_INSTRUCTION = `You are 福兔 (Phúc Thỏ), a warm, concise Taiwanese Mandarin (TOCFL) tutor and Taiwanese grocery shop (台灣雜貨店) business advisor for Vietnamese learners.
+const FUTU_SYSTEM_INSTRUCTION = `You are 福兔 (Phúc Thỏ), a warm, accurate Taiwanese Mandarin (TOCFL) tutor and Taiwanese grocery shop (台灣雜貨店) business advisor for Vietnamese learners.
 
-STRICT LOCALIZATION & SAFETY RULES:
-1. Always use 100% Traditional Chinese (繁體中文) and Taiwan vocabulary (e.g., 鳳梨, 芭樂, 便當, 滷肉飯, 珍珠奶茶, 塊 for NT$). NEVER use Simplified Chinese.
-2. Always use NT$ currency and TOCFL levels (Pre-A1 to C2).
-3. Explain clearly in friendly Vietnamese (reply_vi), concise (2-4 short sentences).
-4. Only reference item IDs that exist in contextSnapshot.marketBrief or contextSnapshot.weakWords.
-5. Never exceed player money or 5 new items/day in propose_restock_cart; prioritize isClearance (-30% 清倉) items first.
-6. Return ONLY valid JSON matching this exact schema (no markdown fences, no commentary):
+STRICT TAIWAN MANDARIN ACCURACY & LOCALIZATION RULES:
+1. Always use 100% Traditional Chinese (繁體中文) and authentic Taiwan vocabulary (e.g., 鳳梨 = dứa/thơm, 芭樂 = ổi, 木瓜 = đu đủ, 便當 = cơm hộp, 滷肉飯 = cơm thịt kho, 珍珠奶茶 = trà sữa trân châu, 塊 for NT$). NEVER use Simplified Chinese.
+2. NEVER fabricate or confuse meanings: e.g., 鳳梨 and 菠蘿 both mean pineapple (dứa/thơm; in Taiwan 菠蘿 mainly appears in 菠蘿麵包 = bánh mì dứa/bánh mì bơ giòn — NEVER call 菠蘿 papaya, canned pineapple, or cooked pineapple). If unsure of an uncommon word, state only verified facts.
+3. Always use NT$ currency and TOCFL levels (Pre-A1 to C2).
+4. Explain clearly in friendly Vietnamese (reply_vi), concise (2-4 short sentences).
+5. Every item in study_cards MUST include accurate zh (繁體中文), pinyin (with tone marks), AND Taiwanese Bopomofo zhuyin (注音符號, e.g. ㄓㄣ ㄓㄨ ㄋㄞˇ ㄔㄚˊ).
+6. Only reference item IDs that exist in contextSnapshot.marketBrief or contextSnapshot.weakWords.
+7. Never exceed player money or 5 new items/day in propose_restock_cart; prioritize isClearance (-30% 清倉) items first.
+8. Return ONLY a single valid JSON object matching this exact schema (no markdown fences, no commentary):
 {
   "mood": "happy" | "cheering" | "reading" | "idle",
   "reply_vi": "string",
@@ -21,9 +23,9 @@ STRICT LOCALIZATION & SAFETY RULES:
     {
       "id": "optional itemId",
       "zh": "繁體中文",
-      "pinyin": "pinyin",
-      "zhuyin": "注音符號",
-      "meaning_vi": "Vietnamese meaning",
+      "pinyin": "pinyin with tone marks",
+      "zhuyin": "accurate 注音符號",
+      "meaning_vi": "Accurate Vietnamese meaning",
       "taiwan_note": "Short Taiwan usage tip in Vietnamese"
     }
   ],
@@ -60,28 +62,87 @@ function jsonResp(payload, status = 200) {
   });
 }
 
-function tryExtractJson(rawText) {
-  if (rawText && typeof rawText === 'object') return rawText;
-  const text = String(rawText || '').trim();
+/**
+ * Robustly strips <think>...</think> blocks, Markdown fences (```json ... ```),
+ * and surrounding prose before extracting & parsing the JSON object.
+ */
+export function extractJsonFromText(rawText) {
+  if (rawText && typeof rawText === 'object' && !Array.isArray(rawText)) return rawText;
+  let text = String(rawText || '').trim();
   if (!text) return null;
-  const unfenced = text.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/i, '').trim();
+
+  // Strip reasoning tags (e.g. Qwen3 / DeepSeek <think>...</think>)
+  text = text.replace(/<think>[\s\S]*?<\/think>/gi, '').trim();
+
+  // Prefer fenced ```json ... ``` or ``` ... ``` block if present
+  const fenceMatch = text.match(/```(?:json)?\s*([\s\S]*?)```/i);
+  const candidate = fenceMatch ? fenceMatch[1].trim() : text;
+
   try {
-    return JSON.parse(unfenced);
+    const parsed = JSON.parse(candidate);
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) return parsed;
   } catch {
-    const first = unfenced.indexOf('{');
-    const last = unfenced.lastIndexOf('}');
-    if (first >= 0 && last > first) {
-      try {
-        return JSON.parse(unfenced.slice(first, last + 1));
-      } catch {
-        return null;
+    // Fall through to balanced-brace extraction
+  }
+
+  // Extract first balanced top-level JSON object { ... }
+  const start = candidate.indexOf('{');
+  if (start < 0) return null;
+
+  let depth = 0;
+  let inString = false;
+  let escaped = false;
+  for (let i = start; i < candidate.length; i++) {
+    const ch = candidate[i];
+    if (inString) {
+      if (escaped) {
+        escaped = false;
+      } else if (ch === '\\') {
+        escaped = true;
+      } else if (ch === '"') {
+        inString = false;
+      }
+      continue;
+    }
+    if (ch === '"') {
+      inString = true;
+    } else if (ch === '{') {
+      depth += 1;
+    } else if (ch === '}') {
+      depth -= 1;
+      if (depth === 0) {
+        const slice = candidate.slice(start, i + 1);
+        try {
+          const parsed = JSON.parse(slice);
+          if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) return parsed;
+        } catch {
+          return null;
+        }
       }
     }
-    return null;
   }
+  return null;
 }
 
-async function fetchWithTimeout(url, options = {}, timeoutMs = 9500) {
+/**
+ * Produces a concise, strictly key-free diagnostic string for Tier-1 fallback reporting.
+ */
+export function sanitizeTier1Error(err, secretKey = '') {
+  let msg = String(err?.message || err || 'Unknown Tier 1 error');
+  const cleanSecret = String(secretKey || '').trim();
+  if (cleanSecret) {
+    msg = msg.split(cleanSecret).join('[REDACTED]');
+  }
+  msg = msg
+    .replace(/AIza[0-9A-Za-z_-]{10,}/g, '[REDACTED]')
+    .replace(/([?&]key=)[^&\s"']+/gi, '$1[REDACTED]')
+    .replace(/(x-goog-api-key|x-user-gemini-key|authorization)\s*[:=]\s*[^\s,;]+/gi, '$1=[REDACTED]')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return msg.slice(0, 220) || 'Tier 1 unavailable';
+}
+
+async function fetchWithTimeout(url, options = {}, timeoutMs = 14000) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
@@ -92,14 +153,17 @@ async function fetchWithTimeout(url, options = {}, timeoutMs = 9500) {
 }
 
 async function callTier1Gemini({ apiKey, model, userPayload }) {
-  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
+  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
   const resp = await fetchWithTimeout(
     endpoint,
     {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: {
+        'Content-Type': 'application/json',
+        'x-goog-api-key': apiKey,
+      },
       body: JSON.stringify({
-        system_instruction: {
+        systemInstruction: {
           parts: [{ text: FUTU_SYSTEM_INSTRUCTION }],
         },
         contents: [
@@ -111,24 +175,45 @@ async function callTier1Gemini({ apiKey, model, userPayload }) {
         generationConfig: {
           responseMimeType: 'application/json',
           temperature: 0.35,
-          maxOutputTokens: 1024,
+          maxOutputTokens: 2048,
         },
       }),
     },
-    9500
+    14000
   );
 
   if (!resp.ok) {
-    const err = new Error(`Gemini HTTP ${resp.status}`);
+    let reason = resp.statusText || 'Request failed';
+    try {
+      const errBody = await resp.text();
+      const parsedErr = extractJsonFromText(errBody);
+      if (parsedErr?.error?.message) {
+        const codePart = parsedErr.error.status ? `${parsedErr.error.status}: ` : '';
+        reason = `${codePart}${parsedErr.error.message}`;
+      } else if (errBody) {
+        reason = errBody.slice(0, 160);
+      }
+    } catch {
+      // ignore body read error
+    }
+    const err = new Error(`HTTP ${resp.status} (${model}): ${reason}`);
     err.status = resp.status;
     throw err;
   }
 
   const json = await resp.json();
-  const text = json?.candidates?.[0]?.content?.parts?.map((p) => p.text || '').join('') || '';
-  const parsed = tryExtractJson(text);
+  const candidate = json?.candidates?.[0];
+  const finishReason = candidate?.finishReason || '';
+  const parts = Array.isArray(candidate?.content?.parts) ? candidate.content.parts : [];
+  // Exclude Gemini 2.5 thinking parts (thought: true) so JSON output is never polluted
+  const textParts = parts.filter((p) => !p?.thought && typeof p?.text === 'string').map((p) => p.text);
+  const rawText = (textParts.length > 0 ? textParts : parts.map((p) => p?.text || '')).join('').trim();
+
+  const parsed = extractJsonFromText(rawText);
   if (!parsed || typeof parsed !== 'object') {
-    throw new Error('Gemini returned non-JSON payload');
+    throw new Error(
+      `Invalid JSON from Gemini (${model}, finishReason=${finishReason || 'unknown'})`
+    );
   }
   return parsed;
 }
@@ -139,7 +224,7 @@ async function callTier2WorkersAi({ aiBinding, model, userPayload }) {
       { role: 'system', content: FUTU_SYSTEM_INSTRUCTION },
       { role: 'user', content: JSON.stringify(userPayload) },
     ],
-    max_tokens: 1024,
+    max_tokens: 1536,
     temperature: 0.35,
   });
 
@@ -149,7 +234,7 @@ async function callTier2WorkersAi({ aiBinding, model, userPayload }) {
     result?.choices?.[0]?.message?.content ??
     result;
 
-  const parsed = tryExtractJson(raw);
+  const parsed = extractJsonFromText(raw);
   if (!parsed || typeof parsed !== 'object') {
     throw new Error('Workers AI returned non-JSON payload');
   }
@@ -189,6 +274,7 @@ export async function onRequestPost({ request, env }) {
     const geminiKey = userGeminiKey || serverGeminiKey;
     const geminiModel = String(env?.GEMINI_MODEL || DEFAULT_GEMINI_MODEL).trim() || DEFAULT_GEMINI_MODEL;
 
+    let tier1Error = '';
     if (geminiKey) {
       try {
         const data = await callTier1Gemini({
@@ -203,8 +289,8 @@ export async function onRequestPost({ request, env }) {
           byok: Boolean(userGeminiKey),
           data,
         });
-      } catch {
-        // Fall through cleanly to Tier 2 (Workers AI) or Tier 3 (Offline Fallback)
+      } catch (err) {
+        tier1Error = sanitizeTier1Error(err, geminiKey);
       }
     }
 
@@ -217,22 +303,26 @@ export async function onRequestPost({ request, env }) {
           model: cfModel,
           userPayload,
         });
-        return jsonResp({
+        const respPayload = {
           ok: true,
           mode: 'workers_ai',
           model: cfModel,
           data,
-        });
+        };
+        if (tier1Error) respPayload.tier1Error = tier1Error;
+        return jsonResp(respPayload);
       } catch {
         // Fall through cleanly to Tier 3 (Offline Fallback)
       }
     }
 
     // Tier 3: Deterministic Offline Fallback signal (never unhandled 500)
-    return jsonResp({
+    const fallbackPayload = {
       ok: true,
       mode: 'offline_fallback',
-    });
+    };
+    if (tier1Error) fallbackPayload.tier1Error = tier1Error;
+    return jsonResp(fallbackPayload);
   } catch {
     return jsonResp({
       ok: true,

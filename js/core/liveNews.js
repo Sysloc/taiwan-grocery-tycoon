@@ -88,6 +88,7 @@ const FINALS_ZHUYIN = {
     eng: 'ㄥ',
     i: 'ㄧ',
     ia: 'ㄧㄚ',
+    io: 'ㄧㄛ',
     ie: 'ㄧㄝ',
     iao: 'ㄧㄠ',
     iu: 'ㄧㄡ',
@@ -175,6 +176,143 @@ function syllableToZhuyin(rawSyllable) {
     if (!initial && !finalZh)
         return rawSyllable;
     return `${initial}${finalZh}${tone}`;
+}
+
+const TONE_DIGIT_TO_ZHUYIN = { '1': '', '2': 'ˊ', '3': 'ˇ', '4': 'ˋ', '5': '˙', '0': '˙' };
+
+function isValidPlainPinyinSyllable(plain) {
+    if (!plain || plain.length > 6) return false;
+    let p = plain;
+    if (p === 'yi' || p === 'y') p = 'i';
+    else if (p.startsWith('yi')) p = p.slice(1);
+    else if (p === 'yu') p = 'ü';
+    else if (p.startsWith('yu')) p = 'ü' + p.slice(2);
+    else if (p.startsWith('y')) p = 'i' + p.slice(1);
+    else if (p === 'wu') p = 'u';
+    else if (p.startsWith('wu')) p = p.slice(1);
+    else if (p.startsWith('w')) p = 'u' + p.slice(1);
+
+    let initial = '';
+    let rest = p;
+    for (const [ini, zh] of INITIALS_ZHUYIN) {
+        if (p.startsWith(ini)) {
+            initial = zh;
+            rest = p.slice(ini.length);
+            break;
+        }
+    }
+    if (['ㄓ', 'ㄔ', 'ㄕ', 'ㄖ', 'ㄗ', 'ㄘ', 'ㄙ'].includes(initial) && rest === 'i') {
+        return true;
+    }
+    if (['ㄐ', 'ㄑ', 'ㄒ'].includes(initial) && rest.startsWith('u')) {
+        rest = 'ü' + rest.slice(1);
+    }
+    return Boolean(rest && FINALS_ZHUYIN[rest]);
+}
+
+function splitJoinedPinyinToken(token) {
+    const clean = token.toLowerCase();
+    const chars = Array.from(clean);
+    const plainChars = chars.map((ch) => (TONE_MARKS[ch] ? TONE_MARKS[ch].base : ch));
+    const hasMark = chars.map((ch) => Boolean(TONE_MARKS[ch]));
+    const n = chars.length;
+    const memo = new Map();
+
+    const solve = (idx) => {
+        if (idx === n) return [];
+        if (memo.has(idx)) return memo.get(idx);
+
+        // Try longest valid syllable (1..6 letters + optional trailing tone digit 1-5)
+        const maxLen = Math.min(6, n - idx);
+        for (let len = maxLen; len >= 1; len--) {
+            let toneMarksInSlice = 0;
+            let allLetters = true;
+            for (let k = idx; k < idx + len; k++) {
+                if (hasMark[k]) toneMarksInSlice += 1;
+                if (!/[a-züv]/.test(plainChars[k])) {
+                    allLetters = false;
+                    break;
+                }
+            }
+            if (!allLetters || toneMarksInSlice > 1) continue;
+
+            const plainSlice = plainChars.slice(idx, idx + len).join('');
+            if (!isValidPlainPinyinSyllable(plainSlice)) continue;
+
+            const nextPos = idx + len;
+            const hasDigit = nextPos < n && /[0-5]/.test(chars[nextPos]);
+            const endPos = hasDigit ? nextPos + 1 : nextPos;
+            const restResult = solve(endPos);
+            if (restResult !== null) {
+                const seg = chars.slice(idx, endPos).join('');
+                const out = [seg, ...restResult];
+                memo.set(idx, out);
+                return out;
+            }
+        }
+
+        memo.set(idx, null);
+        return null;
+    };
+
+    return solve(0);
+}
+
+function singlePinyinSyllableToZhuyin(rawSyllable) {
+    let clean = String(rawSyllable || '').trim().toLowerCase();
+    if (!clean) return '';
+
+    let digitTone = null;
+    if (/[0-5]$/.test(clean)) {
+        digitTone = clean.slice(-1);
+        clean = clean.slice(0, -1);
+    }
+
+    let hasToneMark = false;
+    for (const ch of clean) {
+        if (TONE_MARKS[ch]) {
+            hasToneMark = true;
+            break;
+        }
+    }
+
+    const base = syllableToZhuyin(clean);
+    if (!/[\u3105-\u3129]/.test(base)) return '';
+
+    if (digitTone !== null) {
+        return `${base}${TONE_DIGIT_TO_ZHUYIN[digitTone] ?? ''}`;
+    }
+    // Neutral tone when neither diacritic nor tone digit is present
+    if (!hasToneMark && !/[ˊˇˋ˙]$/.test(base)) {
+        return `${base}˙`;
+    }
+    return base;
+}
+
+/**
+ * Converts spaced or joined Mandarin Pinyin (tone marks or tone numbers) into Taiwanese Bopomofo (注音符號).
+ * Examples: "bōluó" -> "ㄅㄛ ㄌㄨㄛˊ", "zhēnzhū nǎichá" -> "ㄓㄣ ㄓㄨ ㄋㄞˇ ㄔㄚˊ".
+ */
+export function convertPinyinToZhuyin(pinyinStr) {
+    const raw = String(pinyinStr || '').trim();
+    if (!raw) return '';
+    const tokens = raw.split(/[\s'’\-/.,!?，。！？；：()（）]+/).filter(Boolean);
+    const out = [];
+    for (const tok of tokens) {
+        const direct = singlePinyinSyllableToZhuyin(tok);
+        if (direct && isValidPlainPinyinSyllable(Array.from(tok.toLowerCase().replace(/[0-5]$/, '')).map((c) => TONE_MARKS[c]?.base || c).join(''))) {
+            out.push(direct);
+            continue;
+        }
+        const parts = splitJoinedPinyinToken(tok);
+        if (parts && parts.length > 0) {
+            for (const p of parts) {
+                const zy = singlePinyinSyllableToZhuyin(p);
+                if (zy) out.push(zy);
+            }
+        }
+    }
+    return out.join(' ');
 }
 export function textToPinyinAndZhuyin(hanziText) {
     const clean = String(hanziText || '');

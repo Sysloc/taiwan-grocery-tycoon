@@ -1,15 +1,21 @@
-import { beforeEach, describe, expect, it } from 'vitest';
-import { onRequestPost as futuFunctionPost } from '../../functions/api/futu-agent.js';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  extractJsonFromText,
+  onRequestPost as futuFunctionPost,
+  sanitizeTier1Error,
+} from '../../functions/api/futu-agent.js';
 import {
   askFutuAgent,
   buildFutuContextSnapshot,
   clearUserGeminiKey,
+  enrichZhuyin,
   FUTU_BYOK_STORAGE_KEY,
   getUserGeminiKey,
   sanitizeFutuText,
   setUserGeminiKey,
   validateFutuResponse,
 } from '../../js/core/futuAgent.js';
+import { convertPinyinToZhuyin } from '../../js/core/liveNews.js';
 import { buildFutuOfflineResponse } from '../../js/core/futuOfflineFallback.js';
 import {
   exportSaveDatabase,
@@ -333,5 +339,181 @@ describe('福兔 AI Agent (v1.1) — Context Snapshot, Guardrails, Offline Fallb
     expect(resTier3.status).toBe(200);
     const jsonTier3 = await resTier3.json();
     expect(jsonTier3.mode).toBe('offline_fallback');
+  });
+
+  it('TC-68: extracts JSON robustly from Markdown fences, <think> blocks & Gemini thought parts', async () => {
+    const fenced = 'Here is the answer:\n```json\n{"mood":"reading","reply_vi":"鳳梨 là quả dứa!"}\n```\nHope this helps!';
+    expect(extractJsonFromText(fenced)).toEqual({
+      mood: 'reading',
+      reply_vi: '鳳梨 là quả dứa!',
+    });
+
+    const withThink = '<think>Let me verify 菠蘿 vs 鳳梨 in Taiwan.</think>\n```json\n{"mood":"happy","reply_vi":"OK","study_cards":[]}\n```';
+    expect(extractJsonFromText(withThink)).toEqual({
+      mood: 'happy',
+      reply_vi: 'OK',
+      study_cards: [],
+    });
+
+    // Simulate Gemini 2.5 Flash returning a thought part + fenced JSON part
+    const origFetch = globalThis.fetch;
+    let capturedUrl = '';
+    let capturedHeaders = null;
+    let capturedBody = null;
+    globalThis.fetch = async (url, init = {}) => {
+      capturedUrl = String(url);
+      capturedHeaders = init.headers;
+      capturedBody = JSON.parse(init.body);
+      return new Response(
+        JSON.stringify({
+          candidates: [
+            {
+              finishReason: 'STOP',
+              content: {
+                parts: [
+                  { thought: true, text: 'Internal chain of thought...' },
+                  {
+                    text: '```json\n{"mood":"reading","reply_vi":"Ở Đài Loan gọi dứa là 鳳梨!","study_cards":[{"zh":"鳳梨","pinyin":"fènglí","meaning_vi":"Quả dứa"}]}\n```',
+                  },
+                ],
+              },
+            },
+          ],
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      );
+    };
+
+    try {
+      const req = new Request('https://example.pages.dev/api/futu-agent', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ prompt: 'Giải thích 鳳梨', intent: 'explain_word_taiwan', contextSnapshot: {} }),
+      });
+      const resp = await futuFunctionPost({
+        request: req,
+        env: { GEMINI_API_KEY: 'AIzaSyFakeKeyForUnitTest999999' },
+      });
+      expect(resp.status).toBe(200);
+      const json = await resp.json();
+      expect(json.mode).toBe('gemini');
+      expect(json.data.reply_vi).toContain('鳳梨');
+      // Verify canonical camelCase request body & header-based auth (key NOT in URL)
+      expect(capturedUrl).not.toContain('AIzaSyFakeKeyForUnitTest999999');
+      expect(capturedHeaders['x-goog-api-key']).toBe('AIzaSyFakeKeyForUnitTest999999');
+      expect(capturedBody.systemInstruction?.parts?.[0]?.text).toContain('菠蘿');
+      expect(capturedBody.generationConfig.responseMimeType).toBe('application/json');
+      expect(capturedBody.generationConfig.maxOutputTokens).toBeGreaterThanOrEqual(1024);
+    } finally {
+      globalThis.fetch = origFetch;
+    }
+  });
+
+  it('TC-69: propagates sanitized key-free tier1Error on Tier-1 failure & logs console.warn on client', async () => {
+    const secret = 'AIzaSySUPER_SECRET_LIVE_KEY_987654321';
+    expect(sanitizeTier1Error(`Failed with ?key=${secret} and ${secret}`, secret)).not.toContain(secret);
+    expect(sanitizeTier1Error(`Failed with ?key=${secret} and ${secret}`, secret)).toContain('[REDACTED]');
+
+    // 1. Server Tier-1 429 error -> falls back to Tier-2 Workers AI with sanitized tier1Error
+    const origFetch = globalThis.fetch;
+    globalThis.fetch = async () =>
+      new Response(
+        JSON.stringify({
+          error: {
+            code: 429,
+            status: 'RESOURCE_EXHAUSTED',
+            message: `Quota exceeded for key ${secret}`,
+          },
+        }),
+        { status: 429, headers: { 'Content-Type': 'application/json' } }
+      );
+
+    try {
+      const req = new Request('https://example.pages.dev/api/futu-agent', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-user-gemini-key': secret,
+        },
+        body: JSON.stringify({ prompt: 'Giải thích 鳳梨', intent: 'explain_word_taiwan', contextSnapshot: {} }),
+      });
+      const resp = await futuFunctionPost({
+        request: req,
+        env: {
+          AI: {
+            run: async () => ({
+              response: '```json\n{"mood":"happy","reply_vi":"Fallback Workers AI OK","study_cards":[]}\n```',
+            }),
+          },
+        },
+      });
+      expect(resp.status).toBe(200);
+      const json = await resp.json();
+      expect(json.mode).toBe('workers_ai');
+      expect(json.tier1Error).toContain('429');
+      expect(json.tier1Error).toContain('RESOURCE_EXHAUSTED');
+      expect(json.tier1Error).not.toContain(secret);
+    } finally {
+      globalThis.fetch = origFetch;
+    }
+
+    // 2. Client askFutuAgent logs console.warn when tier1Error is returned
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    globalThis.fetch = async () =>
+      new Response(
+        JSON.stringify({
+          ok: true,
+          mode: 'offline_fallback',
+          tier1Error: 'HTTP 403 PERMISSION_DENIED (gemini-2.5-flash): API key invalid',
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      );
+
+    try {
+      const res = await askFutuAgent({
+        prompt: 'Chấm điểm sổ',
+        intent: 'analyze_daily_ledger',
+        state: { day: 1, money: 500 },
+      });
+      expect(res.mode).toBe('offline_fallback');
+      expect(res.tier1Error).toContain('403');
+      expect(warnSpy).toHaveBeenCalledWith(
+        '[FutuAgent] Tier 1 fallback:',
+        'HTTP 403 PERMISSION_DENIED (gemini-2.5-flash): API key invalid'
+      );
+    } finally {
+      warnSpy.mockRestore();
+      globalThis.fetch = origFetch;
+    }
+  });
+
+  it('TC-70: auto-enriches missing zhuyin on study_cards via vocabulary lookup and Pinyin-to-Zhuyin conversion', () => {
+    // 1. Direct Pinyin-to-Zhuyin conversion for joined, spaced & numbered Pinyin
+    expect(convertPinyinToZhuyin('bōluó')).toBe('ㄅㄛ ㄌㄨㄛˊ');
+    expect(convertPinyinToZhuyin('fènglí')).toBe('ㄈㄥˋ ㄌㄧˊ');
+    expect(convertPinyinToZhuyin('zhēnzhū nǎichá')).toBe('ㄓㄣ ㄓㄨ ㄋㄞˇ ㄔㄚˊ');
+    expect(convertPinyinToZhuyin('bo1 luo2')).toBe('ㄅㄛ ㄌㄨㄛˊ');
+    expect(convertPinyinToZhuyin('rénqíngwèi')).toBe('ㄖㄣˊ ㄑㄧㄥˊ ㄨㄟˋ');
+
+    // 2. enrichZhuyin looks up vocabulary.js when zhuyin is omitted
+    expect(enrichZhuyin({ id: 'bubble_tea', zh: '珍珠奶茶', pinyin: '', zhuyin: '' })).toBe('ㄓㄣ ㄓㄨ ㄋㄞˇ ㄔㄚˊ');
+    expect(enrichZhuyin({ zh: '鳳梨', pinyin: '', zhuyin: '' })).toMatch(/[\u3105-\u3129]/);
+
+    // 3. validateFutuResponse auto-populates missing zhuyin on both catalog & non-catalog study_cards
+    const validated = validateFutuResponse(
+      {
+        mood: 'reading',
+        reply_vi: 'So sánh 鳳梨 và 菠蘿 nhé!',
+        study_cards: [
+          { zh: '鳳梨', pinyin: 'fènglí', meaning_vi: 'Quả dứa (cách gọi Đài Loan)' }, // in vocabulary.js, missing zhuyin
+          { zh: '菠蘿', pinyin: 'bōluó', meaning_vi: 'Quả dứa (thường gặp trong 菠蘿麵包)' }, // not exact catalog entry, missing zhuyin
+        ],
+      },
+      { day: 1, money: 1500 }
+    );
+
+    expect(validated.study_cards).toHaveLength(2);
+    expect(validated.study_cards[0].zhuyin).toMatch(/[\u3105-\u3129]/);
+    expect(validated.study_cards[1].zhuyin).toBe('ㄅㄛ ㄌㄨㄛˊ');
   });
 });
