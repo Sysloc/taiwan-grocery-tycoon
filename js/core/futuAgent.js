@@ -255,7 +255,13 @@ function validateStudyCard(rawCard) {
     zhuyin,
     meaning_vi: sanitizeFutuText(vocabItem?.meaning_vi || rawCard.meaning_vi || breakdown?.meaning_vi || ''),
     radicals,
-    mnemonic_vi: sanitizeFutuText(rawCard.mnemonic_vi || breakdown?.mnemonic_vi || vocabItem?.mnemonic_vi || ''),
+    mnemonic_vi: sanitizeFutuText(
+      (vocabItem && ITEM_RADICALS[vocabItem.id]?.mnemonic_vi) ||
+        breakdown?.mnemonic_vi ||
+        rawCard.mnemonic_vi ||
+        vocabItem?.mnemonic_vi ||
+        ''
+    ),
     taiwan_note: sanitizeFutuText(rawCard.taiwan_note || ''),
   };
 }

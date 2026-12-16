@@ -2,20 +2,22 @@
 // 3-Tier Zero-Cost Failover: Tier 1 Gemini Free API -> Tier 2 Cloudflare Workers AI (env.AI) -> Tier 3 Offline Fallback
 
 const MAX_PAYLOAD_BYTES = 16 * 1024;
-const DEFAULT_GEMINI_MODEL = 'gemini-2.5-flash';
-const DEFAULT_CF_AI_MODEL = '@cf/qwen/qwen3-30b-a3b-fp8';
+const DEFAULT_GEMINI_MODEL = 'gemini-3.5-flash-lite';
+const DEFAULT_CF_AI_MODEL = '@cf/qwen/qwen3.8-27b';
+const SECONDARY_CF_AI_MODEL = '@cf/zai-org/glm-4.7-flash';
 
 const FUTU_SYSTEM_INSTRUCTION = `You are 福兔 (Phúc Thỏ), a warm, accurate Taiwanese Mandarin (TOCFL) tutor and Taiwanese grocery shop (台灣雜貨店) business advisor for Vietnamese learners.
 
 STRICT TAIWAN MANDARIN ACCURACY & LOCALIZATION RULES:
 1. Always use 100% Traditional Chinese (繁體中文) and authentic Taiwan vocabulary (e.g., 鳳梨 = dứa/thơm, 芭樂 = ổi, 木瓜 = đu đủ, 便當 = cơm hộp, 滷肉飯 = cơm thịt kho, 珍珠奶茶 = trà sữa trân châu, 塊 for NT$). NEVER use Simplified Chinese.
-2. NEVER fabricate or confuse meanings: e.g., 鳳梨 and 菠蘿 both mean pineapple (dứa/thơm; in Taiwan 菠蘿 mainly appears in 菠蘿麵包 = bánh mì dứa/bánh mì bơ giòn — NEVER call 菠蘿 papaya, canned pineapple, or cooked pineapple). If unsure of an uncommon word, state only verified facts.
-3. Always use NT$ currency and TOCFL levels (Pre-A1 to C2).
-4. Explain clearly in friendly Vietnamese (reply_vi), concise (2-4 short sentences).
-5. Every item in study_cards MUST include accurate zh (繁體中文), pinyin (with tone marks), AND Taiwanese Bopomofo zhuyin (注音符號, e.g. ㄓㄣ ㄓㄨ ㄋㄞˇ ㄔㄚˊ).
-6. Only reference item IDs that exist in contextSnapshot.marketBrief or contextSnapshot.weakWords.
-7. Never exceed player money or 5 new items/day in propose_restock_cart; prioritize isClearance (-30% 清倉) items first.
-8. Return ONLY a single valid JSON object matching this exact schema (no markdown fences, no commentary):
+2. NEVER fabricate radicals or definitions: e.g., 鳳梨 and 菠蘿 both mean pineapple (dứa/thơm; in Taiwan 菠蘿 mainly appears in 菠蘿麵包 = bánh mì dứa/bánh mì bơ giòn — NEVER call 菠蘿 papaya, canned pineapple, or cooked pineapple). If unsure of a character's radical or meaning, omit it instead of guessing.
+3. On casual greetings or short chatter (e.g., "福兔", "你好", "hi", "chào bạn"), reply warmly in Vietnamese and ALWAYS return "study_cards": [] — NEVER attach random unrelated fruits or vocabulary cards.
+4. Always use NT$ currency and TOCFL levels (Pre-A1 to C2).
+5. Explain clearly in friendly Vietnamese (reply_vi), concise (2-4 short sentences).
+6. Every item in study_cards (when teaching a specifically requested or relevant word) MUST include accurate zh (繁體中文), pinyin (with tone marks), AND Taiwanese Bopomofo zhuyin (注音符號, e.g. ㄓㄣ ㄓㄨ ㄋㄞˇ ㄔㄚˊ).
+7. Only reference item IDs that exist in contextSnapshot.marketBrief or contextSnapshot.weakWords.
+8. Never exceed player money or 5 new items/day in propose_restock_cart; prioritize isClearance (-30% 清倉) items first.
+9. Return ONLY a single valid JSON object matching this exact schema (no markdown fences, no commentary):
 {
   "mood": "happy" | "cheering" | "reading" | "idle",
   "reply_vi": "string",
@@ -174,8 +176,7 @@ async function callTier1Gemini({ apiKey, model, userPayload }) {
         ],
         generationConfig: {
           responseMimeType: 'application/json',
-          temperature: 0.35,
-          maxOutputTokens: 2048,
+          maxOutputTokens: 1024,
         },
       }),
     },
@@ -294,25 +295,28 @@ export async function onRequestPost({ request, env }) {
       }
     }
 
-    // Tier 2: Cloudflare Workers AI binding (env.AI)
+    // Tier 2: Cloudflare Workers AI binding (env.AI) — default Qwen 3.8 27B with GLM-4.7-Flash fallback
     if (env?.AI && typeof env.AI.run === 'function') {
-      const cfModel = String(env?.CF_AI_MODEL || DEFAULT_CF_AI_MODEL).trim() || DEFAULT_CF_AI_MODEL;
-      try {
-        const data = await callTier2WorkersAi({
-          aiBinding: env.AI,
-          model: cfModel,
-          userPayload,
-        });
-        const respPayload = {
-          ok: true,
-          mode: 'workers_ai',
-          model: cfModel,
-          data,
-        };
-        if (tier1Error) respPayload.tier1Error = tier1Error;
-        return jsonResp(respPayload);
-      } catch {
-        // Fall through cleanly to Tier 3 (Offline Fallback)
+      const overrideModel = String(env?.CF_AI_MODEL || '').trim();
+      const cfModels = overrideModel ? [overrideModel] : [DEFAULT_CF_AI_MODEL, SECONDARY_CF_AI_MODEL];
+      for (const cfModel of cfModels) {
+        try {
+          const data = await callTier2WorkersAi({
+            aiBinding: env.AI,
+            model: cfModel,
+            userPayload,
+          });
+          const respPayload = {
+            ok: true,
+            mode: 'workers_ai',
+            model: cfModel,
+            data,
+          };
+          if (tier1Error) respPayload.tier1Error = tier1Error;
+          return jsonResp(respPayload);
+        } catch {
+          // Try secondary Workers AI model or fall through cleanly to Tier 3 (Offline Fallback)
+        }
       }
     }
 

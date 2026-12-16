@@ -302,7 +302,8 @@ describe('福兔 AI Agent (v1.1) — Context Snapshot, Guardrails, Offline Fallb
     const resHuge = await futuFunctionPost({ request: reqHuge, env: {} });
     expect(resHuge.status).toBe(413);
 
-    // 2. Tier 2 Cloudflare Workers AI binding when Gemini key is absent
+    // 2. Tier 2 Cloudflare Workers AI binding defaults to @cf/qwen/qwen3.8-27b & falls back to @cf/zai-org/glm-4.7-flash
+    const triedModels = [];
     const reqTier2 = new Request('https://example.pages.dev/api/futu-agent', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -312,21 +313,29 @@ describe('福兔 AI Agent (v1.1) — Context Snapshot, Guardrails, Offline Fallb
       request: reqTier2,
       env: {
         AI: {
-          run: async () => ({
-            response: JSON.stringify({
-              mood: 'reading',
-              reply_vi: '珍珠奶茶 là trà sữa trân châu nổi tiếng ở Đài Loan!',
-              study_cards: [],
-              tool_proposal: null,
-              quick_replies: [],
-            }),
-          }),
+          run: async (model) => {
+            triedModels.push(model);
+            if (model === '@cf/qwen/qwen3.8-27b') {
+              throw new Error('Primary Workers AI busy');
+            }
+            return {
+              response: JSON.stringify({
+                mood: 'reading',
+                reply_vi: '珍珠奶茶 là trà sữa trân châu nổi tiếng ở Đài Loan!',
+                study_cards: [],
+                tool_proposal: null,
+                quick_replies: [],
+              }),
+            };
+          },
         },
       },
     });
     expect(resTier2.status).toBe(200);
     const jsonTier2 = await resTier2.json();
     expect(jsonTier2.mode).toBe('workers_ai');
+    expect(triedModels).toEqual(['@cf/qwen/qwen3.8-27b', '@cf/zai-org/glm-4.7-flash']);
+    expect(jsonTier2.model).toBe('@cf/zai-org/glm-4.7-flash');
     expect(jsonTier2.data.reply_vi).toContain('珍珠奶茶');
 
     // 3. Tier 3 Offline Fallback when neither Gemini key nor env.AI is available (HTTP 200, never 500)
@@ -397,13 +406,22 @@ describe('福兔 AI Agent (v1.1) — Context Snapshot, Guardrails, Offline Fallb
       expect(resp.status).toBe(200);
       const json = await resp.json();
       expect(json.mode).toBe('gemini');
+      expect(json.model).toBe('gemini-3.5-flash-lite');
       expect(json.data.reply_vi).toContain('鳳梨');
-      // Verify canonical camelCase request body & header-based auth (key NOT in URL)
+      // Verify default gemini-3.5-flash-lite endpoint, header auth, and Gemini 3.x-safe generationConfig (no temperature/topP/topK/candidateCount)
+      expect(capturedUrl).toContain('/models/gemini-3.5-flash-lite:generateContent');
       expect(capturedUrl).not.toContain('AIzaSyFakeKeyForUnitTest999999');
       expect(capturedHeaders['x-goog-api-key']).toBe('AIzaSyFakeKeyForUnitTest999999');
       expect(capturedBody.systemInstruction?.parts?.[0]?.text).toContain('菠蘿');
-      expect(capturedBody.generationConfig.responseMimeType).toBe('application/json');
-      expect(capturedBody.generationConfig.maxOutputTokens).toBeGreaterThanOrEqual(1024);
+      expect(capturedBody.systemInstruction?.parts?.[0]?.text).toContain('"study_cards": []');
+      expect(capturedBody.generationConfig).toEqual({
+        responseMimeType: 'application/json',
+        maxOutputTokens: 1024,
+      });
+      expect(capturedBody.generationConfig.temperature).toBeUndefined();
+      expect(capturedBody.generationConfig.topP).toBeUndefined();
+      expect(capturedBody.generationConfig.topK).toBeUndefined();
+      expect(capturedBody.generationConfig.candidateCount).toBeUndefined();
     } finally {
       globalThis.fetch = origFetch;
     }
@@ -464,7 +482,7 @@ describe('福兔 AI Agent (v1.1) — Context Snapshot, Guardrails, Offline Fallb
         JSON.stringify({
           ok: true,
           mode: 'offline_fallback',
-          tier1Error: 'HTTP 403 PERMISSION_DENIED (gemini-2.5-flash): API key invalid',
+          tier1Error: 'HTTP 403 PERMISSION_DENIED (gemini-3.5-flash-lite): API key invalid',
         }),
         { status: 200, headers: { 'Content-Type': 'application/json' } }
       );
@@ -479,7 +497,7 @@ describe('福兔 AI Agent (v1.1) — Context Snapshot, Guardrails, Offline Fallb
       expect(res.tier1Error).toContain('403');
       expect(warnSpy).toHaveBeenCalledWith(
         '[FutuAgent] Tier 1 fallback:',
-        'HTTP 403 PERMISSION_DENIED (gemini-2.5-flash): API key invalid'
+        'HTTP 403 PERMISSION_DENIED (gemini-3.5-flash-lite): API key invalid'
       );
     } finally {
       warnSpy.mockRestore();
@@ -499,14 +517,19 @@ describe('福兔 AI Agent (v1.1) — Context Snapshot, Guardrails, Offline Fallb
     expect(enrichZhuyin({ id: 'bubble_tea', zh: '珍珠奶茶', pinyin: '', zhuyin: '' })).toBe('ㄓㄣ ㄓㄨ ㄋㄞˇ ㄔㄚˊ');
     expect(enrichZhuyin({ zh: '鳳梨', pinyin: '', zhuyin: '' })).toMatch(/[\u3105-\u3129]/);
 
-    // 3. validateFutuResponse auto-populates missing zhuyin on both catalog & non-catalog study_cards
+    // 3. validateFutuResponse auto-populates missing zhuyin & prefers verified local radicals.js over AI-fabricated radicals
     const validated = validateFutuResponse(
       {
         mood: 'reading',
         reply_vi: 'So sánh 鳳梨 và 菠蘿 nhé!',
         study_cards: [
-          { zh: '鳳梨', pinyin: 'fènglí', meaning_vi: 'Quả dứa (cách gọi Đài Loan)' }, // in vocabulary.js, missing zhuyin
-          { zh: '菠蘿', pinyin: 'bōluó', meaning_vi: 'Quả dứa (thường gặp trong 菠蘿麵包)' }, // not exact catalog entry, missing zhuyin
+          {
+            zh: '鳳梨',
+            pinyin: 'fènglí',
+            meaning_vi: 'Quả dứa (cách gọi Đài Loan)',
+            radicals: [{ char: '偽', name_vi: 'Fake AI Radical' }],
+          },
+          { zh: '菠蘿', pinyin: 'bōluó', meaning_vi: 'Quả dứa (thường gặp trong 菠蘿麵包)' },
         ],
       },
       { day: 1, money: 1500 }
@@ -514,6 +537,8 @@ describe('福兔 AI Agent (v1.1) — Context Snapshot, Guardrails, Offline Fallb
 
     expect(validated.study_cards).toHaveLength(2);
     expect(validated.study_cards[0].zhuyin).toMatch(/[\u3105-\u3129]/);
+    expect(validated.study_cards[0].radicals.some((r) => r.char === '偽')).toBe(false);
+    expect(validated.study_cards[0].radicals.some((r) => r.char === '木')).toBe(true);
     expect(validated.study_cards[1].zhuyin).toBe('ㄅㄛ ㄌㄨㄛˊ');
   });
 });

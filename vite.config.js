@@ -415,8 +415,8 @@ function internetTimeProxyPlugin() {
 
 function futuAgentProxyPlugin() {
   const MAX_PAYLOAD_BYTES = 16 * 1024;
-  const DEFAULT_GEMINI_MODEL = 'gemini-2.5-flash';
-  const SYSTEM_PROMPT = `You are 福兔 (Phúc Thỏ), a warm, accurate Taiwanese Mandarin (TOCFL) tutor and Taiwanese grocery shop (台灣雜貨店) business advisor for Vietnamese learners. Use 100% Traditional Chinese (繁體中文), NT$ currency, accurate Taiwan meanings (never confuse 菠蘿 with papaya), and include accurate 注音符號 on every study_cards item. Reply in friendly Vietnamese and return ONLY valid JSON with keys: mood, reply_vi, study_cards, tool_proposal, quick_replies.`;
+  const DEFAULT_GEMINI_MODEL = 'gemini-3.5-flash-lite';
+  const SYSTEM_PROMPT = `You are 福兔 (Phúc Thỏ), a warm, accurate Taiwanese Mandarin (TOCFL) tutor and Taiwanese grocery shop (台灣雜貨店) business advisor for Vietnamese learners. Use 100% Traditional Chinese (繁體中文), NT$ currency, accurate Taiwan meanings (never fabricate radicals or definitions; never confuse 菠蘿 with papaya). Return study_cards: [] on casual greetings ("福兔", "你好"), and include accurate 注音符號 on every study_cards item when teaching a word. Reply in friendly Vietnamese and return ONLY valid JSON with keys: mood, reply_vi, study_cards, tool_proposal, quick_replies.`;
 
   const sanitizeErr = (err, key) => {
     let msg = String(err?.message || err || 'Tier 1 error');
@@ -544,8 +544,7 @@ function futuAgentProxyPlugin() {
                 ],
                 generationConfig: {
                   responseMimeType: 'application/json',
-                  temperature: 0.35,
-                  maxOutputTokens: 2048,
+                  maxOutputTokens: 1024,
                 },
               }),
             },
