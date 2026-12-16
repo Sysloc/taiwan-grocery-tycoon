@@ -23,6 +23,7 @@ import {
   toLightingDayPhase,
 } from './core/timeSync.js';
 import { applySeasonalTheme, DEFAULT_THEME_ID, onThemeChange } from './themes/themeRegistry.js';
+import { renderFutuDrawer, resetFutuDrawerSession } from './ui/futuDrawerView.js';
 import { renderHud } from './ui/hudView.js';
 import { renderLedgerScreen } from './ui/ledgerView.js';
 import { renderMarketScreen, resetMarketViewSession } from './ui/marketView.js';
@@ -94,6 +95,7 @@ import { renderLuckyRabbitSvg } from './ui/svgArt.js';
 const hudEl = document.getElementById('app-hud');
 const viewportEl = document.getElementById('street-viewport');
 const modalEl = document.getElementById('modal-root');
+const futuDrawerEl = document.getElementById('futu-drawer-root');
 
 const ui = {
   welcomeOpen: false,
@@ -109,6 +111,7 @@ const ui = {
   howToPlayOpen: false,
   roadmapOpen: false,
   archiveOpen: false,
+  futuDrawerOpen: false,
   futuCoach: null,
   newsLoading: false,
   autoPaused: false,
@@ -138,6 +141,7 @@ function isAnyModalBlockingShop() {
     ui.howToPlayOpen ||
     ui.roadmapOpen ||
     ui.archiveOpen ||
+    ui.futuDrawerOpen ||
     Boolean(ui.futuCoach) ||
     Boolean(s.pendingChapterCutscene) ||
     Boolean(s.replayingChapterId)
@@ -282,9 +286,11 @@ const modalActions = {
     resetStoryViewSession();
     clearStreetExamState();
     resetModalTransientState();
+    resetFutuDrawerSession();
     ui.settingsOpen = false;
     ui.proficiencyOpen = false;
     ui.day0Open = false;
+    ui.futuDrawerOpen = false;
     ui.futuCoach = null;
     shownCoachKeys.clear();
     ui.welcomeOpen = true;
@@ -319,6 +325,10 @@ const hudCallbacks = {
   },
   onOpenQuests: () => {
     ui.questsOpen = true;
+    renderAll();
+  },
+  onOpenFutu: () => {
+    ui.futuDrawerOpen = !ui.futuDrawerOpen;
     renderAll();
   },
   onOpenNotebook: () => {
@@ -563,6 +573,18 @@ function renderAll() {
     }
   }
 
+  if (futuDrawerEl) {
+    renderFutuDrawer(futuDrawerEl, ui, {
+      onCloseFutu: () => {
+        ui.futuDrawerOpen = false;
+        renderAll();
+      },
+      onRefreshScreen: () => {
+        renderAll();
+      },
+    });
+  }
+
   // Apply saved Font Size Scale & Font Weight globally across all rendered DOM
   applyTypographyToDom(s.fontScale ?? 1.0, s.fontWeight ?? 800);
 }
@@ -666,6 +688,13 @@ document.addEventListener(
 // Global Escape key handler to close dismissible modals cleanly (P2.2 Accessibility)
 window.addEventListener('keydown', (e) => {
   if (e.key !== 'Escape') return;
+  if (ui.futuDrawerOpen) {
+    e.preventDefault();
+    soundEngine.playSfx('close');
+    ui.futuDrawerOpen = false;
+    renderAll();
+    return;
+  }
   const hasDismissibleModal =
     ui.settingsOpen ||
     ui.notebookOpen ||

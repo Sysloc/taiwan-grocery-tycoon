@@ -48,6 +48,7 @@ export function initTypographyObserver() {
     document.getElementById('app-hud'),
     document.getElementById('street-viewport'),
     document.getElementById('modal-root'),
+    document.getElementById('futu-drawer-root'),
   ].filter(Boolean);
 
   const observer = new MutationObserver(() => {
@@ -104,6 +105,7 @@ export function applyTypographyToDom(fontScale = 1.0, fontWeight = 800) {
     document.getElementById('app-hud'),
     document.getElementById('street-viewport'),
     document.getElementById('modal-root'),
+    document.getElementById('futu-drawer-root'),
   ].filter(Boolean);
 
   for (const box of containers) {

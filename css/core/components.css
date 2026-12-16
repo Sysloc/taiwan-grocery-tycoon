@@ -1337,3 +1337,359 @@
   transform-origin: left center;
   will-change: transform;
 }
+
+/* ==================== 福兔 AI Assistant Slide-Over Drawer (Desktop 380px x 100dvh, Mobile 78dvh Bottom Sheet) ==================== */
+.futu-drawer-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 65;
+  background: rgba(15, 23, 42, 0.48);
+  display: flex;
+  justify-content: flex-end;
+  align-items: stretch;
+  overflow: hidden;
+  padding: 0;
+}
+
+.futu-drawer-panel {
+  width: min(380px, 100vw);
+  max-width: 100vw;
+  height: 100dvh;
+  max-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border-radius: 22px 0 0 22px !important;
+  border-right: none;
+  background: #FFFBF0;
+  box-shadow: -8px 0 28px rgba(30, 18, 10, 0.34);
+  contain: layout style;
+}
+
+.futu-drawer-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: calc(10px + env(safe-area-inset-top, 0px)) 14px 10px;
+  background: linear-gradient(90deg, #145A3E 0%, #1B7A56 100%);
+  border-bottom: 2.5px solid #4A3525;
+  color: #FFFDF7;
+  flex-shrink: 0;
+}
+
+.futu-mode-badge {
+  font-size: 10.5px;
+  padding: 1px 8px;
+  border-width: 1.5px;
+  line-height: 1.3;
+}
+
+.futu-mode-offline {
+  background: #FEF3C7;
+  color: #92400E;
+  border-color: #B45309;
+}
+
+.futu-mode-cloud {
+  background: #E6F7EF;
+  color: #145A3E;
+  border-color: #1B7A56;
+}
+
+.futu-chips-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 8px 12px;
+  background: #F7ECDA;
+  border-bottom: 2px dashed rgba(74, 53, 37, 0.28);
+  flex-shrink: 0;
+}
+
+.futu-chip-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  border: 2px solid #4A3525;
+  background: #FFFDF7;
+  color: #2A180D;
+  font-size: 12px;
+  font-weight: 800;
+  cursor: pointer;
+  box-shadow: 0 2px 0 #3E2A1C;
+  transition: transform 0.12s ease, background-color 0.12s ease;
+  touch-action: manipulation;
+}
+
+.futu-chip-btn:hover:not(:disabled) {
+  background: #FEF3C7;
+  transform: translateY(-1px);
+}
+
+.futu-chip-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.futu-messages-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.futu-welcome-card {
+  padding: 10px 12px;
+  background: #FFF9EB;
+}
+
+.futu-msg {
+  display: flex;
+  flex-direction: column;
+}
+
+.futu-msg-user {
+  align-items: flex-end;
+}
+
+.futu-msg-assistant {
+  align-items: flex-start;
+}
+
+.futu-bubble {
+  max-width: 94%;
+  border-radius: 16px;
+  border: 2px solid #4A3525;
+  padding: 9px 11px;
+  font-size: 13.5px;
+  line-height: 1.5;
+  box-shadow: 0 2px 0 rgba(62, 42, 28, 0.22);
+  word-break: break-word;
+}
+
+.futu-bubble-user {
+  background: #E6F7EF;
+  color: #14532D;
+  font-weight: 800;
+  border-bottom-right-radius: 4px;
+}
+
+.futu-bubble-assistant {
+  background: #FFFDF7;
+  color: #2A180D;
+  border-bottom-left-radius: 4px;
+  width: 100%;
+}
+
+.futu-msg-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin-bottom: 5px;
+}
+
+.futu-reply-text {
+  font-size: 13.5px;
+  font-weight: 700;
+  color: #2A180D;
+}
+
+.futu-cards-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.futu-study-card,
+.futu-proposal-box {
+  padding: 9px 10px;
+  margin-top: 8px;
+  background: #FFF9EB;
+  border-radius: 14px;
+}
+
+.futu-cards-stack .futu-study-card {
+  margin-top: 0;
+}
+
+.futu-card-hanzi {
+  font-size: 19px;
+  font-weight: 900;
+  color: #1F1108;
+  line-height: 1.2;
+}
+
+.futu-phonetic-row {
+  font-size: 12px;
+  font-weight: 800;
+  color: #1B7A56;
+  margin-top: 2px;
+}
+
+.futu-zhuyin {
+  color: #5C3A21;
+}
+
+.futu-card-meaning {
+  font-size: 13px;
+  font-weight: 800;
+  color: #3B2313;
+  margin-top: 4px;
+}
+
+.futu-speak-btn {
+  padding: 4px 10px !important;
+  font-size: 12px !important;
+  min-height: 32px;
+  flex-shrink: 0;
+}
+
+.futu-radicals-wrap {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 6px;
+}
+
+.futu-radical-chip {
+  font-size: 11px;
+  font-weight: 800;
+  padding: 2px 7px;
+  border-radius: 8px;
+  background: #FFFDF7;
+  border: 1.5px solid #D6C3A5;
+  color: #4A3525;
+}
+
+.futu-taiwan-note {
+  margin-top: 6px;
+  font-size: 12px;
+  font-weight: 700;
+  color: #14532D;
+  background: #E6F7EF;
+  padding: 5px 8px;
+  border-radius: 8px;
+}
+
+.futu-restock-table-wrap {
+  overflow-x: auto;
+  max-width: 100%;
+}
+
+.futu-restock-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+
+.futu-restock-table th,
+.futu-restock-table td {
+  padding: 4px 4px;
+  border-bottom: 1px dashed rgba(74, 53, 37, 0.25);
+  text-align: left;
+  vertical-align: middle;
+}
+
+.futu-restock-table th {
+  font-size: 11px;
+  color: #7B583E;
+  font-weight: 900;
+}
+
+.futu-mini-tag {
+  display: inline-block;
+  font-size: 10px;
+  font-weight: 900;
+  padding: 0 5px;
+  border-radius: 999px;
+  margin-left: 3px;
+}
+
+.futu-mini-tag.clearance {
+  background: #D93829;
+  color: #FFFDF7;
+}
+
+.futu-mini-tag.new-item {
+  background: #DBEAFE;
+  color: #1E3A8A;
+}
+
+.futu-drill-q {
+  padding: 8px;
+  border-radius: 12px;
+  border: 1.5px solid #D6C3A5;
+  background: #FFFBF0;
+}
+
+.futu-drill-opts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.futu-drill-opt-btn {
+  padding: 6px 8px !important;
+  font-size: 12px !important;
+  text-align: left;
+  justify-content: flex-start;
+  min-height: 36px;
+}
+
+.futu-ledger-point {
+  padding: 7px 9px;
+  border-radius: 10px;
+  background: #FFFDF7;
+  border: 1.5px solid #E5D4B3;
+}
+
+.futu-quick-replies {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-top: 8px;
+}
+
+.futu-input-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px calc(10px + env(safe-area-inset-bottom, 0px));
+  background: #F7ECDA;
+  border-top: 2.5px solid #4A3525;
+  flex-shrink: 0;
+}
+
+.futu-chat-input {
+  flex: 1;
+  min-width: 0;
+  padding: 9px 12px;
+  border-radius: 14px;
+  border: 2.5px solid #4A3525;
+  background: #FFFDF7;
+  color: #1F1108;
+  font-size: 13.5px;
+  font-weight: 700;
+  outline: none;
+}
+
+.futu-chat-input:focus {
+  border-color: #1B7A56;
+}
+
+.futu-send-btn {
+  padding: 8px 14px !important;
+  font-size: 14px !important;
+  min-height: 40px;
+  flex-shrink: 0;
+}

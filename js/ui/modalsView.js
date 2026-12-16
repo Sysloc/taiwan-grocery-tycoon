@@ -22,6 +22,7 @@ import {
 import { SEASONAL_LUCKY_CHARMS } from '../data/quests.js';
 import { VOCAB_MAP } from '../data/vocabulary.js';
 import { escapeHtml, formatNTD } from '../core/format.js';
+import { clearUserGeminiKey, getUserGeminiKey, setUserGeminiKey } from '../core/futuAgent.js';
 import { exportSaveJson, getIsCloudStaticMode, validateSaveJson } from '../core/localDb.js';
 import { soundEngine } from '../core/soundEngine.js';
 import { applyTypographyPreview, applyTypographyToDom, getFontWeightLabel } from '../core/typography.js';
@@ -72,10 +73,12 @@ let chestJustOpened = false;
 let currentOpenModalKey = '';
 let draggingSliderId = null;
 let saveIoFeedback = null;
+let byokFeedback = null;
 
 export function clearActiveModalKey() {
   currentOpenModalKey = '';
   draggingSliderId = null;
+  byokFeedback = null;
 }
 
 export function resetModalTransientState() {
@@ -87,6 +90,7 @@ export function resetModalTransientState() {
   chestJustOpened = false;
   currentOpenModalKey = '';
   draggingSliderId = null;
+  byokFeedback = null;
 }
 
 export function syncOpenModalSaveStatus(container, s = getState()) {
@@ -325,6 +329,20 @@ function syncOpenSettingsModal(container, s) {
       resetSlot.dataset.state = wantReset;
       resetSlot.innerHTML = renderResetSlotHtml();
     }
+  }
+
+  const byokStatusEl = container.querySelector('#set-byok-status');
+  const hasByokKey = Boolean(getUserGeminiKey());
+  if (byokStatusEl) {
+    byokStatusEl.textContent = byokFeedback
+      ? byokFeedback
+      : hasByokKey
+        ? '✅ Đã lưu khóa Gemini cá nhân cục bộ (không xuất vào file .json).'
+        : 'Đang dùng chế độ miễn phí tích hợp / Ngoại tuyến.';
+  }
+  const byokBadgeEl = container.querySelector('#set-byok-badge');
+  if (byokBadgeEl) {
+    byokBadgeEl.textContent = hasByokKey ? 'Đã lưu' : 'Tùy chọn';
   }
 
   syncOpenModalSaveStatus(container, s);
@@ -1063,6 +1081,39 @@ export function renderModals(container, ui, actions) {
               ${renderRenameSlotHtml(s)}
             </div>
 
+            <!-- Optional Collapsible BYOK Gemini API Key (Isolated in its own localStorage key, never exported to .json) -->
+            <details id="set-byok-details" class="retro-card-sm" style="padding:10px 12px;background:#FFF9EB;border-color:#D97706;">
+              <summary style="cursor:pointer;font-size:13.5px;font-weight:900;color:#92400E;list-style:none;display:flex;align-items:center;justify-content:space-between;gap:8px;">
+                <span>🔑 Khóa API Gemini cá nhân (Tùy chọn · BYOK)</span>
+                <span id="set-byok-badge" class="badge-pill" style="background:#FEF3C7;color:#92400E;font-size:11px;padding:1px 8px;">${getUserGeminiKey() ? 'Đã lưu' : 'Tùy chọn'}</span>
+              </summary>
+              <div class="stack-sm" style="margin-top:10px;">
+                <div style="font-size:12px;line-height:1.45;color:#4A3525;">
+                  Chỉ lưu trong trình duyệt này để gọi trực tiếp Gemini cho trợ lý <strong class="font-hanzi">福兔</strong>. <strong>Không bao giờ</strong> xuất vào file sao lưu <code>.json</code> và sẽ tự xóa khi Chơi lại từ đầu.
+                </div>
+                <div class="flex-row-between" style="gap:6px;">
+                  <input
+                    id="set-futu-byok-input"
+                    type="password"
+                    autocomplete="off"
+                    placeholder="Dán khóa AIza... (để trống nếu dùng mặc định)"
+                    value="${escapeHtml(getUserGeminiKey())}"
+                    style="flex:1;min-width:0;padding:7px 10px;border-radius:10px;border:2px solid var(--ink-outline);background:#FFFDF7;font-size:13px;"
+                  />
+                  <button type="button" data-modal-action="save-byok" class="btn-3d btn-jade" style="padding:6px 12px;font-size:12.5px;">Lưu khóa</button>
+                  <button type="button" data-modal-action="clear-byok" class="btn-3d btn-cream" style="padding:6px 10px;font-size:12.5px;">Xóa</button>
+                </div>
+                <div id="set-byok-status" style="font-size:11.5px;font-weight:800;color:var(--accent-jade);">
+                  ${escapeHtml(
+                    byokFeedback ||
+                      (getUserGeminiKey()
+                        ? '✅ Đã lưu khóa Gemini cá nhân cục bộ (không xuất vào file .json).'
+                        : 'Đang dùng chế độ miễn phí tích hợp / Ngoại tuyến.')
+                  )}
+                </div>
+              </div>
+            </details>
+
             <!-- Local Disk / Cloud Static Storage, Save Export/Import & Hard Reset -->
             <div class="retro-card-sm stack-sm" style="padding:12px;background:#E6F4EE;border-color:var(--accent-jade);">
               <div id="set-save-status-text" style="font-size:12px;font-weight:900;color:var(--accent-jade);">
@@ -1466,6 +1517,22 @@ export function renderModals(container, ui, actions) {
       if (inp) setCustomShopName(inp.value);
       renaming = false;
       renderModals(container, ui, actions);
+    } else if (act === 'save-byok') {
+      const inp = container.querySelector('#set-futu-byok-input');
+      const val = inp ? inp.value.trim() : '';
+      setUserGeminiKey(val);
+      byokFeedback = val
+        ? '✅ Đã lưu khóa Gemini cá nhân cục bộ (không xuất vào file .json).'
+        : 'Đã xóa khóa cá nhân — dùng chế độ mặc định.';
+      soundEngine.playSfx('coin');
+      syncOpenSettingsModal(container, getState());
+    } else if (act === 'clear-byok') {
+      clearUserGeminiKey();
+      const inp = container.querySelector('#set-futu-byok-input');
+      if (inp) inp.value = '';
+      byokFeedback = '🧹 Đã xóa khóa Gemini cá nhân khỏi trình duyệt.';
+      soundEngine.playSfx('click');
+      syncOpenSettingsModal(container, getState());
     } else if (act === 'export-save') {
       try {
         const jsonStr = exportSaveJson(curS);

@@ -1,4 +1,4 @@
-// api/time.js — Zero-dependency Vercel Serverless Function for Internet Clock Sync
+// functions/api/time.js — Cloudflare Pages Function for Internet Clock Sync
 
 async function fetchJsonWithTimeout(url, timeoutMs = 1800) {
   const controller = new AbortController();
@@ -17,7 +17,7 @@ async function fetchJsonWithTimeout(url, timeoutMs = 1800) {
   }
 }
 
-export default async function handler(_req, res) {
+export async function onRequestGet() {
   const endpoints = [
     {
       name: 'timeapi.io',
@@ -56,15 +56,19 @@ export default async function handler(_req, res) {
     source = 'edge-clock';
   }
 
-  res.statusCode = 200;
-  res.setHeader('Content-Type', 'application/json; charset=utf-8');
-  res.setHeader('Cache-Control', 'no-store');
-  res.end(
+  return new Response(
     JSON.stringify({
       ok: true,
       epochMs,
       iso: new Date(epochMs).toISOString(),
       source,
-    })
+    }),
+    {
+      status: 200,
+      headers: {
+        'Content-Type': 'application/json; charset=utf-8',
+        'Cache-Control': 'no-store',
+      },
+    }
   );
 }

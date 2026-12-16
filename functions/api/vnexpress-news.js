@@ -1,4 +1,4 @@
-// api/vnexpress-news.js — Zero-dependency Vercel Serverless Proxy for VnExpress Vietnam RSS -> zh-TW
+// functions/api/vnexpress-news.js — Cloudflare Pages Function Proxy for VnExpress Vietnam RSS -> zh-TW
 
 const CACHE_TTL_MS = 15 * 60 * 1000;
 const BURST_GUARD_MS = 10_000;
@@ -97,25 +97,25 @@ function stableNewsId(link, titleVi, idx) {
   return `vne-${(hash >>> 0).toString(36)}-${idx}`;
 }
 
-export default async function handler(req, res) {
-  const rawUrl = req.url || '';
-  const queryStr = rawUrl.includes('?') ? rawUrl.slice(rawUrl.indexOf('?') + 1) : '';
-  const params = new URLSearchParams(queryStr);
-  const forceRefresh = params.get('refresh') === '1' || params.get('refresh') === 'true';
-  const now = Date.now();
+function jsonResponse(payload) {
+  return new Response(JSON.stringify(payload), {
+    status: 200,
+    headers: {
+      'Content-Type': 'application/json; charset=utf-8',
+      'Cache-Control': 'no-store',
+    },
+  });
+}
 
-  const sendJson = (payload) => {
-    res.statusCode = 200;
-    res.setHeader('Content-Type', 'application/json; charset=utf-8');
-    res.setHeader('Cache-Control', 'no-store');
-    res.end(JSON.stringify(payload));
-  };
+export async function onRequestGet({ request }) {
+  const url = new URL(request.url);
+  const forceRefresh = url.searchParams.get('refresh') === '1' || url.searchParams.get('refresh') === 'true';
+  const now = Date.now();
 
   if (cachedPayload && cachedPayload.ok) {
     const ageMs = now - cachedAtMs;
     if ((forceRefresh && ageMs < BURST_GUARD_MS) || (!forceRefresh && ageMs < CACHE_TTL_MS)) {
-      sendJson({ ...cachedPayload, cached: true });
-      return;
+      return jsonResponse({ ...cachedPayload, cached: true });
     }
   }
 
@@ -200,5 +200,5 @@ export default async function handler(req, res) {
     cachedAtMs = Date.now();
   }
 
-  sendJson(payload);
+  return jsonResponse(payload);
 }
