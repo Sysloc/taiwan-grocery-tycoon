@@ -305,6 +305,9 @@ function setupCompQuiz(targetId, idx) {
 export function renderMarketScreen(container) {
   ensureInit();
   const s = getState();
+  const prevStep = container.dataset.marketStep || '';
+  const prevScrollEl = prevStep === mkt.step ? container.querySelector('[data-market-scroll="true"]') : null;
+  const prevScrollTop = prevScrollEl ? prevScrollEl.scrollTop : 0;
 
   // Once-per-day Wholesale Market safeguard
   if (s.hasRestockedToday) {
@@ -393,18 +396,17 @@ export function renderMarketScreen(container) {
         { catId: 'drinks', title: '飲料 · Đồ uống', ids: DAY1_DRINK_IDS },
       ];
       bodyHtml = `
-        <div class="retro-card" style="padding:14px 16px;flex:1;min-height:0;display:flex;flex-direction:column;gap:10px;overflow:hidden;">
-          <div class="flex-row-between" style="flex-shrink:0;">
-            <div>
-              <h2 class="font-signboard" style="margin:0;font-size:18px;">步驟一：購物單 · Giỏ 8 món khởi nghiệp Ngày 1</h2>
-              <div style="font-size:13px;">Đã chọn <strong style="color:var(--accent-main);">${mkt.selectedNewIds.length}/8 món</strong> (4 Trái cây + 4 Đồ uống cho người mới)</div>
-            </div>
-            <div class="hud-group">
-              <button type="button" data-action="suggest" class="btn-3d btn-gold" style="padding:8px 14px;">✨ Chọn đủ 8 món</button>
-              <button type="button" data-action="start-market" ${mkt.selectedNewIds.length === 0 ? 'disabled' : ''} class="btn-3d btn-jade" style="padding:8px 18px;">Đi chợ →</button>
+        <div class="retro-card market-card-shell">
+          <div class="market-step-header">
+            <div style="min-width:0;flex:1;">
+              <h2 class="font-signboard market-step-title">步驟一：購物單 · Giỏ 8 món Ngày 1</h2>
+              <div class="market-step-sub">Đã chọn <strong style="color:var(--accent-main);">${mkt.selectedNewIds.length}/8 món</strong> (4 Trái cây + 4 Đồ uống)</div>
             </div>
           </div>
-          <div style="flex:1;min-height:0;display:flex;flex-direction:column;gap:8px;overflow-y:auto;">
+          <div class="market-list-scroll" data-market-scroll="true" style="display:flex;flex-direction:column;gap:8px;">
+          <div class="badge-pill market-event-mobile-pill" style="background:#FEF3C7;font-size:12px;width:100%;justify-content:flex-start;">
+            📢 <strong class="font-hanzi">${escapeHtml(activeEvent.titleHanzi)}</strong> · ${escapeHtml(activeEvent.hintSummaryVi)}
+          </div>
           ${groups
             .map((g) => {
               const items = g.ids.map((id) => VOCAB_MAP[id]).filter(Boolean);
@@ -412,16 +414,16 @@ export function renderMarketScreen(container) {
               const cat = CATEGORY_MAP[g.catId];
               return `
                 <div class="retro-card-sm" style="padding:10px 12px;background:var(--panel-bg-alt);">
-                  <div class="flex-row-between" style="margin-bottom:6px;">
+                  <div class="flex-row-between" style="margin-bottom:6px;flex-wrap:nowrap;">
                     <span class="badge-pill font-hanzi" style="background:${cat.bgTint};color:${cat.accentColor};">${g.title}</span>
-                    <span style="font-size:12px;font-weight:900;color:var(--accent-jade);">${pickedCount}/${items.length}</span>
+                    <span style="font-size:12px;font-weight:900;color:var(--accent-jade);flex-shrink:0;">${pickedCount}/${items.length}</span>
                   </div>
                   <div class="grid-4">
                     ${items
                       .map((item) => {
                         const sel = mkt.selectedNewIds.includes(item.id);
                         return `
-                          <button type="button" data-toggle-new="${item.id}" class="retro-card-sm" style="padding:8px 10px;text-align:left;display:flex;align-items:center;gap:8px;${sel ? 'background:#E6F4EE;border-color:var(--accent-jade);' : 'background:#FFFDF7;'}">
+                          <button type="button" data-toggle-new="${item.id}" class="retro-card-sm market-item-btn" style="padding:8px 10px;text-align:left;display:flex;align-items:center;gap:8px;${sel ? 'background:#E6F4EE;border-color:var(--accent-jade);' : 'background:#FFFDF7;'}">
                             ${renderItemIconSvg(item.id, 38)}
                             <div style="min-width:0;flex:1;">
                               <div class="font-hanzi" style="font-weight:900;font-size:21px;color:#2A180D;">${item.hanzi} ${sel ? '✓' : ''}</div>
@@ -438,24 +440,25 @@ export function renderMarketScreen(container) {
             })
             .join('')}
           </div>
+          <div class="market-bottom-bar">
+            <button type="button" data-action="suggest" class="btn-3d btn-gold market-cta-btn">✨ Chọn đủ 8 món</button>
+            <button type="button" data-action="start-market" ${mkt.selectedNewIds.length === 0 ? 'disabled' : ''} class="btn-3d btn-jade market-cta-btn market-cta-primary">Đi chợ →</button>
+          </div>
         </div>
       `;
     } else {
       bodyHtml = `
-        <div class="retro-card" style="padding:14px 16px;flex:1;min-height:0;display:flex;flex-direction:column;gap:10px;overflow:hidden;">
-          <div class="flex-row-between" style="flex-shrink:0;">
-            <div>
-              <h2 class="font-signboard" style="margin:0;font-size:20px;">步驟一：購物單 · Chọn tối đa 5 món MỚI (${mkt.selectedNewIds.length}/5)</h2>
-              <div style="font-size:13.5px;">Chọn tối đa 5 món MỚI muốn bán hôm nay · hàng cũ đã học thì nhập lại ở bước sau, không phải học lại.${clearanceCount > 0 ? ` <strong style="color:var(--accent-main);">🏷️ Có ${clearanceCount} món 昨日清倉 -30%!</strong>` : ''}</div>
-            </div>
-            <div class="hud-group">
-              ${availableNew.length > 0 ? `<button type="button" data-action="suggest" class="btn-3d btn-gold">✨ Gợi ý giúp tôi</button>` : ''}
-              <button type="button" data-action="start-market" ${mkt.selectedNewIds.length === 0 && learnedItems.length === 0 ? 'disabled' : ''} class="btn-3d btn-jade">
-                ${mkt.selectedNewIds.length > 0 ? 'Bắt đầu nhập hàng mới →' : 'Sang tự động 補貨 hàng cũ →'}
-              </button>
+        <div class="retro-card market-card-shell">
+          <div class="market-step-header">
+            <div style="min-width:0;flex:1;">
+              <h2 class="font-signboard market-step-title">步驟一：購物單 · Chọn tối đa 5 món MỚI (${mkt.selectedNewIds.length}/5)</h2>
+              <div class="market-step-sub">Hàng cũ đã học nhập lại ở bước sau.${clearanceCount > 0 ? ` <strong style="color:var(--accent-main);">🏷️ ${clearanceCount} món 昨日清倉 -30%!</strong>` : ''}</div>
             </div>
           </div>
-          <div style="flex:1;min-height:0;overflow-y:auto;padding-right:2px;">
+          <div class="market-list-scroll" data-market-scroll="true" style="padding-right:2px;">
+          <div class="badge-pill market-event-mobile-pill" style="background:#FEF3C7;font-size:12px;width:100%;justify-content:flex-start;margin-bottom:8px;">
+            📢 <strong class="font-hanzi">${escapeHtml(activeEvent.titleHanzi)}</strong> · ${escapeHtml(activeEvent.hintSummaryVi)}
+          </div>
           ${
             availableNew.length === 0
               ? `<div class="retro-card-sm" style="padding:20px;text-align:center;">Bạn đã học hết từ trong các nhóm đã mở! Hãy bấm <strong>Sang tự động 補貨 hàng cũ</strong> hoặc ghé <strong>營業執照</strong> mở thêm nhóm mới.</div>`
@@ -464,7 +467,7 @@ export function renderMarketScreen(container) {
                     const sel = mkt.selectedNewIds.includes(item.id);
                     const cat = CATEGORY_MAP[item.category];
                     return `
-                      <button type="button" data-toggle-new="${item.id}" class="retro-card-sm" style="padding:10px;text-align:left;display:flex;align-items:center;gap:8px;${sel ? 'background:#E6F4EE;border-color:var(--accent-jade);' : 'background:#FFFDF7;'}">
+                      <button type="button" data-toggle-new="${item.id}" class="retro-card-sm market-item-btn" style="padding:10px;text-align:left;display:flex;align-items:center;gap:8px;${sel ? 'background:#E6F4EE;border-color:var(--accent-jade);' : 'background:#FFFDF7;'}">
                         ${renderItemIconSvg(item.id, 40)}
                         <div style="min-width:0;flex:1;">
                           <div class="font-hanzi" style="font-weight:900;font-size:21px;color:#2A180D;">${item.hanzi} ${sel ? '✓' : ''}</div>
@@ -477,6 +480,12 @@ export function renderMarketScreen(container) {
                   .join('')}</div>`
           }
           </div>
+          <div class="market-bottom-bar">
+            ${availableNew.length > 0 ? `<button type="button" data-action="suggest" class="btn-3d btn-gold market-cta-btn">✨ Gợi ý giúp tôi</button>` : ''}
+            <button type="button" data-action="start-market" ${mkt.selectedNewIds.length === 0 && learnedItems.length === 0 ? 'disabled' : ''} class="btn-3d btn-jade market-cta-btn market-cta-primary">
+              ${mkt.selectedNewIds.length > 0 ? 'Bắt đầu nhập hàng mới →' : 'Sang tự động 補貨 hàng cũ →'}
+            </button>
+          </div>
         </div>
       `;
     }
@@ -484,7 +493,8 @@ export function renderMarketScreen(container) {
     const target = mkt.clearItems[mkt.clearIdx];
     const answered = mkt.clearPickedId !== null;
     bodyHtml = `
-      <div class="retro-card stack-md" style="width:100%;max-width:760px;margin:auto;padding:22px;">
+      <div class="market-list-scroll" data-market-scroll="true" style="display:flex;flex-direction:column;padding:4px 0;">
+      <div class="retro-card stack-md" style="width:100%;max-width:760px;margin:auto;padding:20px;">
         <div class="flex-row-between">
           <span class="badge-pill" style="background:var(--accent-main);color:#FFFDF7;">步驟二：清倉 ôn tập (${mkt.clearIdx + 1}/${mkt.clearItems.length})</span>
           <span style="font-size:12px;">Nhìn phiên âm → Chọn đúng chữ Phồn thể</span>
@@ -510,6 +520,7 @@ export function renderMarketScreen(container) {
             .join('')}
         </div>
         ${answered ? `<div style="text-align:right;"><button type="button" data-action="next-clear" class="btn-3d btn-jade">Tiếp tục →</button></div>` : ''}
+      </div>
       </div>
     `;
   } else if (mkt.step === 'learn_new') {
@@ -629,13 +640,13 @@ export function renderMarketScreen(container) {
 
     const doneInList = mkt.learnIdx;
     bodyHtml = `
-      <div class="market-split-grid" style="flex:1;min-height:0;overflow:hidden;padding-top:18px;">
+      <div class="market-split-grid market-learn-grid" data-market-scroll="true" style="flex:1;min-height:0;padding-top:18px;">
         <!-- Left: Floating Checklist + Illustrated Vendor Stall (zero bottom-crop across 1280x720+) -->
-        <div style="display:flex;flex-direction:column;gap:8px;min-height:0;overflow:hidden;">
+        <div class="market-learn-left" style="display:flex;flex-direction:column;gap:8px;min-height:0;overflow:hidden;">
           <div class="retro-card-sm" style="padding:10px 14px;background:#FFFDF7;border:3px solid #3B2313;flex-shrink:0;">
-            <div class="flex-row-between" style="border-bottom:2px dashed #C7A46C;padding-bottom:6px;margin-bottom:6px;">
+            <div class="flex-row-between" style="border-bottom:2px dashed #C7A46C;padding-bottom:6px;margin-bottom:6px;flex-wrap:nowrap;">
               <span class="font-signboard" style="font-size:17px;font-weight:900;color:var(--accent-main);">今日進貨單</span>
-              <strong style="font-size:14px;color:var(--accent-jade);">${doneInList}/${mkt.selectedNewIds.length}</strong>
+              <strong style="font-size:14px;color:var(--accent-jade);flex-shrink:0;">${doneInList}/${mkt.selectedNewIds.length}</strong>
             </div>
             <div style="display:flex;flex-direction:column;gap:3px;">
               ${mkt.selectedNewIds
@@ -656,20 +667,20 @@ export function renderMarketScreen(container) {
                 .join('')}
             </div>
           </div>
-          <div class="retro-card-sm" style="flex:1;min-height:0;padding:8px;background:var(--panel-bg-alt);display:flex;align-items:center;justify-content:center;overflow:hidden;">
+          <div class="retro-card-sm market-stall-art" style="flex:1;min-height:0;padding:8px;background:var(--panel-bg-alt);display:flex;align-items:center;justify-content:center;overflow:hidden;">
             ${renderVendorStallIllustrationSvg(s.activeThemeId)}
           </div>
         </div>
 
         <!-- Right: Bold Flashcard / Quiz / Quantity Panel -->
-        <div class="retro-card" style="border:3px solid #3B2313;overflow:visible;">
+        <div class="retro-card market-learn-right" style="border:3px solid #3B2313;overflow:visible;">
           <div style="display:flex;justify-content:center;margin-top:-18px;">
             <div class="hud-soft-pill" style="background:var(--accent-main);color:#FFFDF7;border:3px solid #3B2313;padding:7px 20px;font-size:16px;">
               <span class="font-signboard" style="color:#FDE68A;">進貨</span>
               <span>· Nhập hàng · món ${mkt.learnIdx + 1}/${mkt.selectedNewIds.length}</span>
             </div>
           </div>
-          <div style="padding:20px 24px 24px;">${subHtml}</div>
+          <div class="market-learn-card-inner" style="padding:20px 24px 24px;">${subHtml}</div>
         </div>
       </div>
     `;
@@ -685,22 +696,22 @@ export function renderMarketScreen(container) {
     });
     const cartItemCount = Object.values(mkt.cartQuantities).reduce((acc, q) => acc + (q > 0 ? q : 0), 0);
     bodyHtml = `
-      <div class="retro-card" style="padding:14px 16px;flex:1;min-height:0;display:flex;flex-direction:column;gap:10px;overflow:hidden;">
-        <div class="flex-row-between" style="flex-shrink:0;">
-          <div>
-            <h2 class="font-signboard" style="margin:0;font-size:20px;">步驟四：補貨 · Bổ sung hàng cũ${clearanceCount > 0 ? ' &amp; 昨日清倉 -30%' : ''}</h2>
-            <div style="font-size:14px;font-weight:800;">
+      <div class="retro-card market-card-shell">
+        <div class="market-step-header">
+          <div style="min-width:0;flex:1;">
+            <h2 class="font-signboard market-step-title">步驟四：補貨 · Bổ sung hàng cũ${clearanceCount > 0 ? ' &amp; 昨日清倉 -30%' : ''}</h2>
+            <div class="market-step-sub">
               Vốn còn lại: <strong id="restock-budget-val" style="color:var(--accent-jade);">${formatNTD(remainingBudget)}</strong>
-              ${clearanceCount > 0 ? ` · <span class="badge-pill font-hanzi" style="background:#FCECEB;color:#C83E37;font-size:12px;padding:2px 8px;">🏷️ 昨日清倉 · Xả hàng hôm qua -30% (${clearanceCount} món)</span>` : ''}
+              ${clearanceCount > 0 ? ` · <span class="badge-pill font-hanzi" style="background:#FCECEB;color:#C83E37;font-size:11.5px;padding:1px 7px;">🏷️ 清倉 -30% (${clearanceCount})</span>` : ''}
             </div>
           </div>
-          <div class="hud-group">
-            <button type="button" data-action="auto-restock" class="btn-3d btn-gold" style="padding:7px 14px;font-size:14px;">✨ Gợi ý bổ sung thông minh</button>
-            <button type="button" data-action="clear-restock" class="btn-3d btn-cream" style="padding:7px 12px;font-size:14px;">🧹 Xoá giỏ</button>
+          <div class="hud-group-nowrap" style="gap:6px;flex-shrink:0;">
+            <button type="button" data-action="auto-restock" class="btn-3d btn-gold market-mini-btn">✨ Gợi ý</button>
+            <button type="button" data-action="clear-restock" class="btn-3d btn-cream market-mini-btn">🧹 Xoá</button>
           </div>
         </div>
 
-        <div style="flex:1;min-height:0;overflow-y:auto;padding-right:4px;">
+        <div class="market-list-scroll" data-market-scroll="true" style="padding-right:4px;">
           <div class="grid-4" style="gap:10px;">
             ${sortedLearned
               .map((item) => {
@@ -740,13 +751,13 @@ export function renderMarketScreen(container) {
         </div>
 
         <!-- Always-visible Pinned Footer -->
-        <div class="flex-row-between" style="flex-shrink:0;padding-top:8px;border-top:2.5px dashed #4A3525;">
-          <div id="restock-summary-val" style="font-size:16px;font-weight:900;">
-            Giỏ nhập: <strong style="color:var(--accent-jade);">${cartItemCount} món</strong> · Tổng chi: <strong style="color:var(--accent-main);">${formatNTD(totalCost)}</strong>
+        <div class="market-bottom-bar market-bottom-bar-split">
+          <div id="restock-summary-val" class="market-summary-text">
+            Giỏ nhập: <strong style="color:var(--accent-jade);">${cartItemCount} món</strong> · Tổng: <strong style="color:var(--accent-main);">${formatNTD(totalCost)}</strong>
           </div>
-          <div class="hud-group">
-            <button type="button" data-action="to-receipt" class="btn-3d btn-cream" style="padding:9px 18px;">🧾 Xem hoá đơn 進貨單</button>
-            <button type="button" data-action="confirm-purchase" ${totalCost > s.money ? 'disabled' : ''} class="btn-3d btn-jade" style="padding:9px 22px;">⚡ Thanh toán &amp; Mở tiệm (開店) →</button>
+          <div class="hud-group-nowrap" style="gap:6px;flex-shrink:0;">
+            <button type="button" data-action="to-receipt" class="btn-3d btn-cream market-cta-btn">🧾 Hoá đơn</button>
+            <button type="button" data-action="confirm-purchase" ${totalCost > s.money ? 'disabled' : ''} class="btn-3d btn-jade market-cta-btn market-cta-primary">⚡ Mở tiệm →</button>
           </div>
         </div>
       </div>
@@ -754,13 +765,13 @@ export function renderMarketScreen(container) {
   } else {
     const cartEntries = Object.entries(mkt.cartQuantities).filter(([, q]) => q > 0);
     bodyHtml = `
-      <div class="retro-card" style="width:100%;flex:1;min-height:0;padding:16px 20px;display:flex;flex-direction:column;gap:12px;overflow:hidden;">
-        <div class="flex-row-between" style="flex-shrink:0;">
-          <h2 class="font-signboard" style="margin:0;font-size:22px;">🧾 批發進貨單 · Hoá Đơn Nhập Hàng (${cartEntries.length} mặt hàng)</h2>
-          <span class="badge-pill" style="background:#FEF3C7;font-size:15px;">Vốn hiện có: <strong>${formatNTD(s.money)}</strong></span>
+      <div class="retro-card market-card-shell">
+        <div class="market-step-header">
+          <h2 class="font-signboard market-step-title" style="min-width:0;flex:1;">🧾 批發進貨單 · Hoá Đơn (${cartEntries.length} món)</h2>
+          <span class="badge-pill" style="background:#FEF3C7;font-size:13px;flex-shrink:0;">Vốn: <strong>${formatNTD(s.money)}</strong></span>
         </div>
 
-        <div class="retro-card-sm" style="flex:1;min-height:0;overflow-y:auto;padding:14px;background:#FFFDF7;">
+        <div class="retro-card-sm market-list-scroll" data-market-scroll="true" style="padding:12px;background:#FFFDF7;">
           ${
             cartEntries.length === 0
               ? `<div style="text-align:center;padding:28px;font-size:16px;">Giỏ hàng đang trống — bấm <strong>← Nhập thêm</strong> hoặc mở tiệm bán hàng có sẵn nhé!</div>`
@@ -790,14 +801,14 @@ export function renderMarketScreen(container) {
         </div>
 
         <!-- Always-visible Pinned Confirmation Bar at Bottom -->
-        <div class="flex-row-between" style="flex-shrink:0;padding-top:10px;border-top:2.5px dashed var(--ink-outline);">
-          <div style="font-size:20px;font-weight:900;color:var(--accent-main);">
-            Tổng thanh toán: <span>${formatNTD(totalCost)}</span>
-            <span style="font-size:14px;color:var(--accent-jade);margin-left:10px;">(Còn lại sau khi mua: ${formatNTD(remainingBudget)})</span>
+        <div class="market-bottom-bar market-bottom-bar-split">
+          <div class="market-summary-text" style="color:var(--accent-main);">
+            Tổng: <span>${formatNTD(totalCost)}</span>
+            <span class="market-summary-rem" style="color:var(--accent-jade);">(Còn: ${formatNTD(remainingBudget)})</span>
           </div>
-          <div class="hud-group" style="gap:10px;">
-            <button type="button" data-action="back-restock" class="btn-3d btn-cream" style="padding:10px 18px;">← Nhập thêm</button>
-            <button type="button" data-action="confirm-purchase" ${totalCost > s.money ? 'disabled' : ''} class="btn-3d btn-jade" style="padding:10px 26px;font-size:17px;">✓ Thanh toán &amp; Mở tiệm (開店) →</button>
+          <div class="hud-group-nowrap" style="gap:6px;flex-shrink:0;">
+            <button type="button" data-action="back-restock" class="btn-3d btn-cream market-cta-btn">← Nhập thêm</button>
+            <button type="button" data-action="confirm-purchase" ${totalCost > s.money ? 'disabled' : ''} class="btn-3d btn-jade market-cta-btn market-cta-primary">✓ Mở tiệm (開店) →</button>
           </div>
         </div>
       </div>
@@ -805,26 +816,34 @@ export function renderMarketScreen(container) {
   }
 
   container.innerHTML = `
-    <div class="interior-scroll-page">
-      <div class="interior-room-frame">
+    <div class="interior-scroll-page market-scroll-page">
+      <div class="interior-room-frame market-room-frame">
         ${introModalHtml}
-        <div class="retro-card-sm flex-row-between" style="padding:8px 14px;flex-shrink:0;">
-          <div style="display:flex;align-items:center;gap:14px;flex-wrap:wrap;">
-            <h1 class="font-signboard" style="margin:0;font-size:20px;">🧺 批發市場 · Chợ Đầu Mối</h1>
-            <span id="mkt-budget-badge" class="badge-pill" style="background:#E6F4EE;color:var(--accent-jade);font-size:14px;">Vốn: ${formatNTD(remainingBudget)} ${totalCost > 0 ? `(Giỏ: -${formatNTD(totalCost)})` : ''}</span>
-            <span class="badge-pill" style="background:#FEF3C7;font-size:13px;">📢 <strong class="font-hanzi">${escapeHtml(activeEvent.titleHanzi)}</strong> · ${escapeHtml(activeEvent.hintSummaryVi)}</span>
+        <div class="retro-card-sm market-top-header subscreen-header-row">
+          <div class="market-header-left">
+            <h1 class="font-signboard market-header-title">🧺 批發市場<span class="market-title-sub"> · Chợ Đầu Mối</span></h1>
+            <span id="mkt-budget-badge" class="badge-pill market-budget-pill" style="background:#E6F4EE;color:var(--accent-jade);">Vốn: ${formatNTD(remainingBudget)}${totalCost > 0 ? ` (-${formatNTD(totalCost)})` : ''}</span>
+            <span class="badge-pill market-event-desktop-pill" style="background:#FEF3C7;font-size:13px;">📢 <strong class="font-hanzi">${escapeHtml(activeEvent.titleHanzi)}</strong> · ${escapeHtml(activeEvent.hintSummaryVi)}</span>
           </div>
-          <button type="button" data-action="back-street" class="btn-3d btn-cream" style="padding:6px 14px;font-size:14px;">← Về 老街</button>
+          <button type="button" data-action="back-street" class="btn-3d btn-cream market-back-btn subscreen-back-btn">← Về 老街</button>
         </div>
-        <div style="flex:1;min-height:0;display:flex;flex-direction:column;overflow:hidden;">
+        <div class="market-body-wrap">
           ${bodyHtml}
         </div>
       </div>
     </div>
   `;
 
+  container.dataset.marketStep = mkt.step;
+  if (prevScrollTop > 0) {
+    const nextScrollEl = container.querySelector('[data-market-scroll="true"]');
+    if (nextScrollEl) nextScrollEl.scrollTop = prevScrollTop;
+  }
+
   container.onclick = (e) => {
-    const act = e.target.closest('[data-action]')?.getAttribute('data-action');
+    const targetEl = e.target instanceof Element ? e.target : e.target?.parentElement;
+    if (!targetEl) return;
+    const act = targetEl.closest('[data-action]')?.getAttribute('data-action');
     if (act === 'hear-nihao') {
       soundEngine.speakChinese('你好！');
       return;
@@ -937,7 +956,7 @@ export function renderMarketScreen(container) {
       return;
     }
 
-    const tgl = e.target.closest('[data-toggle-new]');
+    const tgl = targetEl.closest('[data-toggle-new]');
     if (tgl) {
       const id = tgl.getAttribute('data-toggle-new');
       if (mkt.selectedNewIds.includes(id)) {
@@ -949,7 +968,7 @@ export function renderMarketScreen(container) {
       return;
     }
 
-    const clPick = e.target.closest('[data-clear-choice]');
+    const clPick = targetEl.closest('[data-clear-choice]');
     if (clPick && mkt.clearPickedId === null) {
       const picked = clPick.getAttribute('data-clear-choice');
       const target = mkt.clearItems[mkt.clearIdx];
@@ -961,7 +980,7 @@ export function renderMarketScreen(container) {
       return;
     }
 
-    const qPick = e.target.closest('[data-quiz-pick]');
+    const qPick = targetEl.closest('[data-quiz-pick]');
     if (qPick && !mkt.quizSolved) {
       const picked = qPick.getAttribute('data-quiz-pick');
       const targetId = mkt.selectedNewIds[mkt.learnIdx];
@@ -988,7 +1007,7 @@ export function renderMarketScreen(container) {
       return;
     }
 
-    const qtyBtn = e.target.closest('[data-pick-qty]');
+    const qtyBtn = targetEl.closest('[data-pick-qty]');
     if (qtyBtn && !qtyBtn.hasAttribute('disabled')) {
       const qty = Number(qtyBtn.getAttribute('data-pick-qty'));
       const itemId = mkt.selectedNewIds[mkt.learnIdx];
@@ -1008,7 +1027,7 @@ export function renderMarketScreen(container) {
       return;
     }
 
-    const adjBtn = e.target.closest('[data-adj]');
+    const adjBtn = targetEl.closest('[data-adj]');
     if (adjBtn && !adjBtn.hasAttribute('disabled')) {
       const [id, dStr] = adjBtn.getAttribute('data-adj').split(':');
       const d = Number(dStr);

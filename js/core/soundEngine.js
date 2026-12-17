@@ -44,18 +44,26 @@ class SoundEngine {
     muted = false;
     vibrationEnabled = true;
     ctx = null;
+    masterGain = null;
+    masterCompressor = null;
+    bgmDuckGain = null;
     bgmGain = null;
     sfxGain = null;
     bgmTimer = null;
     bgmPaused = false;
     bgmStarted = false;
+    bgmDucked = false;
+    speechDuckTimer = null;
+    activeUtterance = null;
     stepIdx = 0;
     cachedVoices = [];
     speechQueue = [];
     isProcessingSpeechQueue = false;
     speechQueueGen = 0;
     mobileAudioUnlocked = false;
+    iosSilentBufferPlayed = false;
     userGestureUnlocked = false;
+    unlockListenersBound = false;
     constructor() {
         if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
             this.loadVoices();
@@ -64,31 +72,46 @@ class SoundEngine {
             };
         }
     }
+    triggerSilentUnlockPulse(ctx) {
+        if (!ctx || typeof ctx.createBuffer !== 'function' || typeof ctx.createBufferSource !== 'function')
+            return;
+        try {
+            const silentBuf = ctx.createBuffer(1, 1, 22050);
+            const src = ctx.createBufferSource();
+            src.buffer = silentBuf;
+            src.connect(ctx.destination);
+            src.start(0);
+            this.iosSilentBufferPlayed = true;
+        }
+        catch {
+            // Ignore silent buffer unlock errors on restricted devices
+        }
+    }
     unlockMobileAudio(event = null) {
         if (typeof window === 'undefined')
             return;
         if (event && event.isTrusted === false)
             return;
         this.userGestureUnlocked = true;
-        if (this.mobileAudioUnlocked) {
-            if (this.ctx && this.ctx.state === 'suspended') {
-                this.ctx.resume().then(() => {
-                    if (this.bgmStarted && !this.bgmPaused && !this.muted && this.bgmVolume > 0.01 && this.bgmTimer === null) {
-                        this.startBGM();
-                    }
-                }).catch(() => { });
-            }
-            return;
-        }
-        this.mobileAudioUnlocked = true;
         try {
             const ctx = this.ensureContext(true);
-            if (ctx && ctx.state === 'suspended') {
-                ctx.resume().then(() => {
-                    if (this.bgmStarted && !this.bgmPaused && !this.muted && this.bgmVolume > 0.01 && this.bgmTimer === null) {
-                        this.startBGM();
-                    }
-                }).catch(() => { });
+            if (ctx) {
+                if (!this.iosSilentBufferPlayed || ctx.state !== 'running') {
+                    this.triggerSilentUnlockPulse(ctx);
+                }
+                if (ctx.state === 'suspended' || ctx.state === 'interrupted') {
+                    ctx.resume().then(() => {
+                        if (this.ctx?.state === 'running') {
+                            this.mobileAudioUnlocked = true;
+                            if (this.bgmStarted && !this.bgmPaused && !this.muted && this.bgmVolume > 0.01 && this.bgmTimer === null) {
+                                this.startBGM();
+                            }
+                        }
+                    }).catch(() => { });
+                }
+                else if (ctx.state === 'running') {
+                    this.mobileAudioUnlocked = true;
+                }
             }
         }
         catch {
@@ -107,19 +130,25 @@ class SoundEngine {
         }
     }
     initMobileAudioUnlock() {
-        if (typeof window === 'undefined' || this.mobileAudioUnlocked)
+        if (typeof window === 'undefined' || this.unlockListenersBound)
             return;
+        this.unlockListenersBound = true;
         const onGesture = (e) => {
             if (e && e.isTrusted === false)
                 return;
             this.unlockMobileAudio(e);
             this.unlockAndStartBGM(e);
-            window.removeEventListener('pointerdown', onGesture, true);
-            window.removeEventListener('touchstart', onGesture, true);
-            window.removeEventListener('keydown', onGesture, true);
+            if (this.ctx && this.ctx.state === 'running' && this.iosSilentBufferPlayed) {
+                window.removeEventListener('pointerdown', onGesture, true);
+                window.removeEventListener('touchstart', onGesture, true);
+                window.removeEventListener('click', onGesture, true);
+                window.removeEventListener('keydown', onGesture, true);
+                this.unlockListenersBound = false;
+            }
         };
-        window.addEventListener('pointerdown', onGesture, { capture: true, passive: true });
         window.addEventListener('touchstart', onGesture, { capture: true, passive: true });
+        window.addEventListener('pointerdown', onGesture, { capture: true, passive: true });
+        window.addEventListener('click', onGesture, { capture: true, passive: true });
         window.addEventListener('keydown', onGesture, { capture: true, passive: true });
     }
     loadVoices() {
@@ -140,18 +169,81 @@ class SoundEngine {
                 window.webkitAudioContext;
             if (Ctor) {
                 this.ctx = new Ctor();
+                this.masterGain = this.ctx.createGain();
+                this.masterGain.gain.value = 1.25;
+                if (typeof this.ctx.createDynamicsCompressor === 'function') {
+                    this.masterCompressor = this.ctx.createDynamicsCompressor();
+                    try {
+                        this.masterCompressor.threshold.value = -14;
+                        this.masterCompressor.knee.value = 18;
+                        this.masterCompressor.ratio.value = 6;
+                        this.masterCompressor.attack.value = 0.005;
+                        this.masterCompressor.release.value = 0.15;
+                    }
+                    catch {
+                        // Ignore read-only param mocks
+                    }
+                    this.masterGain.connect(this.masterCompressor);
+                    this.masterCompressor.connect(this.ctx.destination);
+                }
+                else {
+                    this.masterGain.connect(this.ctx.destination);
+                }
+
+                this.bgmDuckGain = this.ctx.createGain();
+                this.bgmDuckGain.gain.value = this.bgmDucked ? 0.08 : 1.0;
+                this.bgmDuckGain.connect(this.masterGain);
+
                 this.bgmGain = this.ctx.createGain();
                 this.bgmGain.gain.value = this.muted ? 0 : this.bgmVolume;
-                this.bgmGain.connect(this.ctx.destination);
+                this.bgmGain.connect(this.bgmDuckGain);
+
                 this.sfxGain = this.ctx.createGain();
                 this.sfxGain.gain.value = this.muted ? 0 : this.sfxVolume;
-                this.sfxGain.connect(this.ctx.destination);
+                this.sfxGain.connect(this.masterGain);
             }
         }
-        if (this.ctx && this.ctx.state === 'suspended' && allowCreate) {
+        if (this.ctx && (this.ctx.state === 'suspended' || this.ctx.state === 'interrupted') && allowCreate) {
             this.ctx.resume().catch(() => { });
         }
         return this.ctx;
+    }
+    duckBgmForSpeech(maxWaitMs = 4500) {
+        this.bgmDucked = true;
+        if (typeof window !== 'undefined') {
+            if (this.speechDuckTimer !== null) {
+                window.clearTimeout(this.speechDuckTimer);
+            }
+            const safeTimeout = Math.max(2500, Math.min(12000, Number(maxWaitMs) + 600));
+            this.speechDuckTimer = window.setTimeout(() => {
+                this.restoreBgmAfterSpeech();
+            }, safeTimeout);
+        }
+        if (this.ctx && this.bgmDuckGain) {
+            const now = this.ctx.currentTime;
+            try {
+                this.bgmDuckGain.gain.setTargetAtTime(0.08, now, 0.025);
+            }
+            catch {
+                this.bgmDuckGain.gain.value = 0.08;
+            }
+        }
+    }
+    restoreBgmAfterSpeech() {
+        if (typeof window !== 'undefined' && this.speechDuckTimer !== null) {
+            window.clearTimeout(this.speechDuckTimer);
+            this.speechDuckTimer = null;
+        }
+        this.bgmDucked = false;
+        if (this.ctx && this.bgmDuckGain) {
+            const now = this.ctx.currentTime;
+            try {
+                this.bgmDuckGain.gain.setTargetAtTime(1.0, now, 0.08);
+            }
+            catch {
+                this.bgmDuckGain.gain.value = 1.0;
+            }
+        }
     }
     syncGainNodes() {
         if (!this.ctx)
@@ -217,13 +309,16 @@ class SoundEngine {
             return;
         this.userGestureUnlocked = true;
         const ctx = this.ensureContext(true);
+        if (ctx && (!this.iosSilentBufferPlayed || ctx.state !== 'running')) {
+            this.triggerSilentUnlockPulse(ctx);
+        }
         this.bgmStarted = true;
         if (!ctx || this.muted || this.bgmVolume <= 0.01 || this.bgmPaused)
             return;
         if (ctx.state === 'running') {
             this.startBGM();
         }
-        else if (ctx.state === 'suspended') {
+        else if (ctx.state === 'suspended' || ctx.state === 'interrupted') {
             ctx.resume().then(() => {
                 if (this.ctx?.state === 'running' && this.bgmStarted && !this.bgmPaused && !this.muted && this.bgmVolume > 0.01 && this.bgmTimer === null) {
                     this.startBGM();
@@ -249,16 +344,16 @@ class SoundEngine {
             // Play a lush, warm Lo-Fi Rhodes chord pad at the start of each bar (every 8 steps)
             if (pos % 8 === 0) {
                 const chord = LOFI_CHORDS[Math.floor(pos / 8) % LOFI_CHORDS.length];
-                this.playWarmPad(chord.bass, 3.1, 0.042);
+                this.playWarmPad(chord.bass, 3.1, 0.14);
                 chord.notes.forEach((f, idx) => {
-                    this.playWarmPad(f, 2.8, 0.024, idx * 0.045);
+                    this.playWarmPad(f, 2.8, 0.085, idx * 0.045);
                 });
             }
 
             // Soft gentle Rhodes bell note on melodic steps (with peaceful rests in between)
             const melFreq = LOFI_MELODY_64[pos];
             if (melFreq) {
-                this.playRhodesNote(melFreq, 1.45, 0.048);
+                this.playRhodesNote(melFreq, 1.45, 0.17);
             }
         };
         tick();
@@ -479,11 +574,13 @@ class SoundEngine {
             return null;
         const priorityMatchers = [
             (v) => v.name.includes('Google 國語（臺灣）') || v.name.includes('Google 國語(臺灣)'),
-            (v) => v.lang.toLowerCase() === 'zh-tw' && v.name.toLowerCase().includes('yating'),
-            (v) => v.lang.toLowerCase() === 'zh-tw' && v.name.toLowerCase().includes('meijia'),
-            (v) => v.lang.toLowerCase() === 'zh-tw' || v.lang.toLowerCase() === 'zh_tw',
-            (v) => v.lang.toLowerCase() === 'zh-hk' || v.lang.toLowerCase() === 'zh_hk',
+            (v) => v.lang.toLowerCase().replace('_', '-') === 'zh-tw' && v.name.toLowerCase().includes('meijia'),
+            (v) => v.lang.toLowerCase().replace('_', '-') === 'zh-tw' && v.name.toLowerCase().includes('yating'),
+            (v) => v.lang.toLowerCase().replace('_', '-') === 'zh-tw',
+            (v) => v.name.toLowerCase().includes('meijia'),
+            (v) => v.lang.toLowerCase().replace('_', '-') === 'zh-hk',
             (v) => v.lang.toLowerCase().includes('hant'),
+            (v) => v.name.toLowerCase().includes('ting-ting') || v.name.toLowerCase().includes('tingting'),
             (v) => v.lang.toLowerCase().startsWith('zh'),
         ];
         for (const match of priorityMatchers) {
@@ -497,6 +594,8 @@ class SoundEngine {
         this.speechQueueGen += 1;
         const pending = this.speechQueue.splice(0, this.speechQueue.length);
         this.isProcessingSpeechQueue = false;
+        this.activeUtterance = null;
+        this.restoreBgmAfterSpeech();
         if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
             try {
                 window.speechSynthesis.cancel();
@@ -576,6 +675,8 @@ class SoundEngine {
                 settled = true;
                 if (watchdogId !== null)
                     window.clearTimeout(watchdogId);
+                this.activeUtterance = null;
+                this.restoreBgmAfterSpeech();
                 resolve(completed && gen === this.speechQueueGen);
                 done();
             };
@@ -586,13 +687,16 @@ class SoundEngine {
                 utterance.lang = 'zh-TW';
                 utterance.rate = rate;
                 utterance.pitch = 1.02;
-                utterance.volume = this.voiceVolume;
+                utterance.volume = this.voiceVolume >= 0.99 ? 1.0 : Math.max(0.15, Math.min(1.0, this.voiceVolume));
                 const voice = this.pickTaiwaneseVoice();
                 if (voice) {
                     utterance.voice = voice;
                 }
+                this.activeUtterance = utterance;
+                utterance.onstart = () => this.duckBgmForSpeech(maxWaitMs);
                 utterance.onend = () => finish(true);
                 utterance.onerror = () => finish(false);
+                this.duckBgmForSpeech(maxWaitMs);
                 window.speechSynthesis.speak(utterance);
             }
             catch {
@@ -621,19 +725,33 @@ class SoundEngine {
         try {
             // Explicit user replay interrupts queued automated dialogue cleanly
             this.clearSpeechQueue();
-            const utterance = new SpeechSynthesisUtterance(text);
+            const cleanText = String(text || '').trim();
+            const maxWaitMs = Math.max(2400, Math.min(8000, cleanText.length * 360 + 1200));
+            const utterance = new SpeechSynthesisUtterance(cleanText);
             utterance.lang = 'zh-TW';
             utterance.rate = rate;
             utterance.pitch = 1.02;
-            utterance.volume = this.voiceVolume;
+            utterance.volume = this.voiceVolume >= 0.99 ? 1.0 : Math.max(0.15, Math.min(1.0, this.voiceVolume));
             const voice = this.pickTaiwaneseVoice();
             if (voice) {
                 utterance.voice = voice;
             }
+            this.activeUtterance = utterance;
+            utterance.onstart = () => this.duckBgmForSpeech(maxWaitMs);
+            utterance.onend = () => {
+                if (this.activeUtterance === utterance) this.activeUtterance = null;
+                this.restoreBgmAfterSpeech();
+            };
+            utterance.onerror = () => {
+                if (this.activeUtterance === utterance) this.activeUtterance = null;
+                this.restoreBgmAfterSpeech();
+            };
+            this.duckBgmForSpeech(maxWaitMs);
             window.speechSynthesis.speak(utterance);
             return Promise.resolve(true);
         }
         catch {
+            this.restoreBgmAfterSpeech();
             return Promise.resolve(false);
         }
     }

@@ -62,6 +62,7 @@ import {
   setSfxVolume,
   setTimeMode,
   setVoiceVolume,
+  toggleSound,
   toggleTranslation,
   toggleVibration,
   toggleZhuyin,
@@ -402,6 +403,21 @@ function syncOpenSettingsModal(container, s) {
   syncSlider('set-bgm', 'set-bgm-val', bgmPct, `${bgmPct}%`);
   syncSlider('set-sfx', 'set-sfx-val', sfxPct, `${sfxPct}%`);
   syncSlider('set-voice', 'set-voice-val', voicePct, `${voicePct}%`);
+
+  const bgmOn = s.soundEnabled !== false && (s.bgmVolume ?? 0.6) > 0.01;
+  const ttsOn = s.soundEnabled !== false && (s.voiceVolume ?? 1.0) > 0.01;
+  const bgmToggleBtn = container.querySelector('[data-modal-action="toggle-bgm-quick"]');
+  if (bgmToggleBtn) {
+    bgmToggleBtn.classList.toggle('btn-jade', bgmOn);
+    bgmToggleBtn.classList.toggle('btn-cream', !bgmOn);
+    bgmToggleBtn.textContent = `🎵 Nhạc nền BGM: ${bgmOn ? 'Bật' : 'Tắt'}`;
+  }
+  const ttsToggleBtn = container.querySelector('[data-modal-action="toggle-tts-quick"]');
+  if (ttsToggleBtn) {
+    ttsToggleBtn.classList.toggle('btn-gold', ttsOn);
+    ttsToggleBtn.classList.toggle('btn-cream', !ttsOn);
+    ttsToggleBtn.textContent = `🗣️ Giọng đọc TTS: ${ttsOn ? 'Bật' : 'Tắt'}`;
+  }
 
   container.querySelectorAll('[data-set-theme]').forEach((btn) => {
     const active = btn.getAttribute('data-set-theme') === s.activeThemeId;
@@ -1186,9 +1202,13 @@ export function renderModals(container, ui, actions) {
               </div>
             </div>
 
-            <!-- 3 Audio Sliders -->
+            <!-- 3 Audio Sliders + Quick BGM/TTS Mobile Toggles + iOS Silent Switch Hint -->
             <div class="retro-card-sm stack-sm" style="padding:12px;background:var(--panel-bg-alt);">
               <div style="font-size:12px;font-weight:900;">🎵 Âm thanh 3 lớp (Web Audio + zh-TW TTS)</div>
+              <div class="grid-2" style="gap:8px;">
+                <button type="button" data-modal-action="toggle-bgm-quick" class="btn-3d ${s.soundEnabled !== false && s.bgmVolume > 0.01 ? 'btn-jade' : 'btn-cream'}" style="padding:7px 10px;font-size:13px;">🎵 Nhạc nền BGM: ${s.soundEnabled !== false && s.bgmVolume > 0.01 ? 'Bật' : 'Tắt'}</button>
+                <button type="button" data-modal-action="toggle-tts-quick" class="btn-3d ${s.soundEnabled !== false && s.voiceVolume > 0.01 ? 'btn-gold' : 'btn-cream'}" style="padding:7px 10px;font-size:13px;">🗣️ Giọng đọc TTS: ${s.soundEnabled !== false && s.voiceVolume > 0.01 ? 'Bật' : 'Tắt'}</button>
+              </div>
               <div>
                 <div class="flex-row-between" style="font-size:12px;font-weight:800;"><span>Nhạc nền (BGM Ngũ cung)</span><span id="set-bgm-val">${Math.round(s.bgmVolume * 100)}%</span></div>
                 <input id="set-bgm" type="range" min="0" max="100" value="${Math.round(s.bgmVolume * 100)}" class="retro-slider"/>
@@ -1200,6 +1220,9 @@ export function renderModals(container, ui, actions) {
               <div>
                 <div class="flex-row-between" style="font-size:12px;font-weight:800;"><span>Giọng đọc (zh-TW TTS)</span><span id="set-voice-val">${Math.round(s.voiceVolume * 100)}%</span></div>
                 <input id="set-voice" type="range" min="0" max="100" value="${Math.round(s.voiceVolume * 100)}" class="retro-slider"/>
+              </div>
+              <div style="font-size:11.5px;line-height:1.4;color:#5C3A21;opacity:0.9;background:rgba(255,253,247,0.72);padding:6px 9px;border-radius:10px;border:1.5px dashed rgba(74,53,37,0.28);">
+                💡 <strong>Mẹo iPhone / iPad:</strong> Công tắc gạt im lặng (Silent Switch) bên hông máy sẽ tắt nhạc nền Web Audio BGM — hãy bật chuông để nghe nhạc Lo-Fi rõ nhất; nhạc nền sẽ tự hạ nhỏ khi giọng đọc tiếng Hoa phát lên.
               </div>
             </div>
 
@@ -1699,6 +1722,18 @@ export function renderModals(container, ui, actions) {
         howToIdx = 0;
         actions.closeAllModals();
       }
+    } else if (act === 'toggle-bgm-quick') {
+      if (curS.soundEnabled === false) toggleSound();
+      const nextBgm = curS.soundEnabled !== false && curS.bgmVolume > 0.01 ? 0 : 0.6;
+      soundEngine.setLiveBgmVolume(nextBgm);
+      setBgmVolume(nextBgm);
+      if (nextBgm > 0) soundEngine.unlockAndStartBGM(e);
+    } else if (act === 'toggle-tts-quick') {
+      if (curS.soundEnabled === false) toggleSound();
+      const nextVoice = curS.soundEnabled !== false && curS.voiceVolume > 0.01 ? 0 : 1.0;
+      soundEngine.setLiveVoiceVolume(nextVoice);
+      setVoiceVolume(nextVoice);
+      if (nextVoice > 0) soundEngine.speakChinese('你好！');
     } else if (act === 'toggle-vib') toggleVibration();
     else if (act === 'reset-typography') {
       applyTypographyToDom(1.0, 800);

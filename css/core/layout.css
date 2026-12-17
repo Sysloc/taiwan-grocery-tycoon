@@ -250,12 +250,16 @@
 
 .street-context-pill {
   position: fixed;
-  top: 64px;
+  top: calc(56px + max(8px, env(safe-area-inset-top, 0px)));
   left: 50%;
   transform: translateX(-50%);
   z-index: 34;
-  max-width: min(92vw, 720px);
-  pointer-events: none;
+  width: max-content;
+  max-width: min(calc(100vw - 16px), 720px);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  pointer-events: auto;
 }
 
 .wayfinder-pill-left {

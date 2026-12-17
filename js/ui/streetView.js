@@ -273,6 +273,8 @@ const townNpcs = [
 let rafId = null;
 let keydownHandler = null;
 let keyupHandler = null;
+let bannerResizeObserver = null;
+let bannerResizeWinHandler = null;
 const keysPressed = { left: false, right: false };
 
 // License Exam state
@@ -340,10 +342,44 @@ function getBannerText(s, nearestStop, totalStock, displayShopName, activeWage) 
     : `${displayShopName}：Kho có ${totalStock} món · bấm 開店營業 để đón khách!`;
 }
 
+function syncStreetBannerMarquee(container) {
+  if (!container) return;
+  const pillBtn = container.querySelector('#street-context-ticker-btn');
+  const viewportEl = container.querySelector('#street-ticker-viewport');
+  const textEl = container.querySelector('#street-context-banner-text');
+  const trackEl = container.querySelector('#street-ticker-track');
+  if (!pillBtn || !viewportEl || !textEl || !trackEl) return;
+
+  const textWidth = Math.ceil(textEl.scrollWidth || textEl.getBoundingClientRect().width);
+  const viewWidth = Math.floor(viewportEl.clientWidth);
+  const isOverflowing = viewWidth > 0 && textWidth > viewWidth + 2;
+
+  pillBtn.classList.toggle('is-overflowing', isOverflowing);
+  if (isOverflowing) {
+    const gapPx = 48;
+    const shiftPx = textWidth + gapPx;
+    const durationSec = Math.max(8, Math.min(26, shiftPx / 36));
+    trackEl.style.setProperty('--marquee-shift', `-${shiftPx}px`);
+    trackEl.style.setProperty('--marquee-duration', `${durationSec.toFixed(2)}s`);
+  } else {
+    trackEl.style.removeProperty('--marquee-shift');
+    trackEl.style.removeProperty('--marquee-duration');
+  }
+}
+
+function setStreetBannerText(container, fullText) {
+  const bEl = container.querySelector('#street-context-banner-text');
+  const cloneEl = container.querySelector('#street-context-banner-clone');
+  const popEl = container.querySelector('#street-context-popover-text');
+  if (bEl) bEl.textContent = fullText;
+  if (cloneEl) cloneEl.textContent = fullText;
+  if (popEl) popEl.textContent = fullText;
+  syncStreetBannerMarquee(container);
+}
+
 function showTemporaryBanner(container, msg) {
   lockToastText = msg;
-  const bEl = container.querySelector('#street-context-banner-text');
-  if (bEl) bEl.textContent = msg;
+  setStreetBannerText(container, msg);
   if (lockToastTimer) window.clearTimeout(lockToastTimer);
   lockToastTimer = window.setTimeout(() => {
     lockToastText = '';
@@ -396,6 +432,18 @@ export function stopStreetPhysicsLoop() {
   if (keyupHandler) {
     window.removeEventListener('keyup', keyupHandler);
     keyupHandler = null;
+  }
+  if (bannerResizeObserver) {
+    try {
+      bannerResizeObserver.disconnect();
+    } catch {
+      // ignore observer disconnect error
+    }
+    bannerResizeObserver = null;
+  }
+  if (bannerResizeWinHandler) {
+    window.removeEventListener('resize', bannerResizeWinHandler);
+    bannerResizeWinHandler = null;
   }
   keysPressed.left = false;
   keysPressed.right = false;
@@ -857,10 +905,7 @@ function startStreetPhysicsLoop(container, stateSnapshot) {
     }
     if (nearestStop !== lastBannerStop && !lockToastText) {
       lastBannerStop = nearestStop;
-      const bEl = container.querySelector('#street-context-banner-text');
-      if (bEl) {
-        bEl.textContent = `✨ ${getBannerText(s, nearestStop, totalStock, displayShopName, activeWage)}`;
-      }
+      setStreetBannerText(container, `✨ ${getBannerText(s, nearestStop, totalStock, displayShopName, activeWage)}`);
     }
 
     const wfLeft = container.querySelector('#wayfinder-left-btn');
@@ -972,10 +1017,24 @@ export function renderStreetScreen(container, callbacks) {
     <div class="fullscreen-street-stage" data-day-phase="${s.dayPhase || 'morning'}">
       ${renderAtmosphereOverlayHtml(s.dayPhase || 'morning')}
 
-      <!-- Contextual Top Notification Pill -->
-      <div class="street-context-pill">
-        <div class="hud-soft-pill" style="background:rgba(74,53,37,0.92);color:#FFF9EB;padding:6px 18px;font-size:13px;text-align:center;">
-          <span id="street-context-banner-text">✨ ${escapeHtml(bannerText)}</span>
+      <!-- Contextual Top Notification Pill (Auto-Marquee on Overflow + Tap-to-Expand) -->
+      <div id="street-context-pill" class="street-context-pill">
+        <button
+          type="button"
+          id="street-context-ticker-btn"
+          class="hud-soft-pill street-ticker-pill"
+          aria-expanded="false"
+          title="Chạm để xem toàn bộ thông báo"
+        >
+          <span id="street-ticker-viewport" class="street-ticker-viewport">
+            <span id="street-ticker-track" class="street-ticker-track">
+              <span id="street-context-banner-text" class="street-ticker-text">✨ ${escapeHtml(bannerText)}</span>
+              <span id="street-context-banner-clone" class="street-ticker-text street-ticker-clone" aria-hidden="true">✨ ${escapeHtml(bannerText)}</span>
+            </span>
+          </span>
+        </button>
+        <div id="street-context-popover" class="street-ticker-popover hidden" role="status">
+          <div id="street-context-popover-text" class="street-ticker-popover-text">✨ ${escapeHtml(bannerText)}</div>
         </div>
       </div>
 
@@ -1101,6 +1160,42 @@ export function renderStreetScreen(container, callbacks) {
     </div>
   `;
 
+  // Bind auto-marquee overflow detection, touch/hover pause & tap-to-expand popover on the Day notification ticker
+  const tickerBtn = container.querySelector('#street-context-ticker-btn');
+  const tickerPopover = container.querySelector('#street-context-popover');
+  const stageEl = container.querySelector('.fullscreen-street-stage');
+  if (tickerBtn) {
+    tickerBtn.addEventListener('pointerdown', () => {
+      tickerBtn.classList.add('is-paused');
+    });
+    const clearTouchPause = () => {
+      if (tickerPopover?.classList.contains('hidden')) {
+        tickerBtn.classList.remove('is-paused');
+      }
+    };
+    tickerBtn.addEventListener('pointerup', clearTouchPause);
+    tickerBtn.addEventListener('pointercancel', clearTouchPause);
+    tickerBtn.addEventListener('pointerleave', clearTouchPause);
+    tickerBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (!tickerPopover) return;
+      const willOpen = tickerPopover.classList.contains('hidden');
+      tickerPopover.classList.toggle('hidden', !willOpen);
+      tickerBtn.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
+      tickerBtn.classList.toggle('is-paused', willOpen);
+    });
+  }
+  if (tickerPopover) {
+    tickerPopover.addEventListener('click', (e) => {
+      e.stopPropagation();
+      tickerPopover.classList.add('hidden');
+      if (tickerBtn) {
+        tickerBtn.setAttribute('aria-expanded', 'false');
+        tickerBtn.classList.remove('is-paused');
+      }
+    });
+  }
+
   // Bind hover pause/resume & tap-to-speak +3s study extension on the active street speech bubble
   const streetBubbleEl = container.querySelector('#active-street-speech-bubble');
   if (streetBubbleEl) {
@@ -1122,7 +1217,6 @@ export function renderStreetScreen(container, callbacks) {
   }
 
   // Mouse-wheel / trackpad pan support
-  const stageEl = container.querySelector('.fullscreen-street-stage');
   if (stageEl) {
     stageEl.addEventListener(
       'wheel',
@@ -1137,7 +1231,17 @@ export function renderStreetScreen(container, callbacks) {
   }
 
   container.onclick = (e) => {
-    const npcEl = e.target.closest('[data-npc-greet]');
+    const targetEl = e.target instanceof Element ? e.target : e.target?.parentElement;
+    if (!targetEl) return;
+    if (!targetEl.closest('#street-context-pill') && tickerPopover && !tickerPopover.classList.contains('hidden')) {
+      tickerPopover.classList.add('hidden');
+      if (tickerBtn) {
+        tickerBtn.setAttribute('aria-expanded', 'false');
+        tickerBtn.classList.remove('is-paused');
+      }
+    }
+
+    const npcEl = targetEl.closest('[data-npc-greet]');
     if (npcEl) {
       e.stopPropagation();
       const idx = Number(npcEl.getAttribute('data-npc-greet'));
@@ -1226,6 +1330,20 @@ export function renderStreetScreen(container, callbacks) {
   };
 
   startStreetPhysicsLoop(container, s);
+
+  // Measure marquee overflow after initial layout & on ResizeObserver / font load
+  requestAnimationFrame(() => syncStreetBannerMarquee(container));
+  if (typeof document !== 'undefined' && document.fonts?.ready) {
+    void document.fonts.ready.then(() => {
+      if (getState().currentScreen === 'street') syncStreetBannerMarquee(container);
+    });
+  }
+  if (typeof ResizeObserver === 'function' && stageEl) {
+    bannerResizeObserver = new ResizeObserver(() => syncStreetBannerMarquee(container));
+    bannerResizeObserver.observe(stageEl);
+  }
+  bannerResizeWinHandler = () => syncStreetBannerMarquee(container);
+  window.addEventListener('resize', bannerResizeWinHandler, { passive: true });
 }
 
 // ==================== ZERO-SCROLL INTERIOR SCREENS ====================
@@ -1314,13 +1432,13 @@ export function renderLicenseScreen(container) {
   container.innerHTML = `
     <div class="interior-scroll-page">
       <div class="interior-room-frame">
-        <div class="retro-card" style="padding:12px 18px;flex-shrink:0;">
-          <div class="flex-row-between">
-            <div>
-              <h1 class="font-signboard" style="font-size:20px;margin:0;">📋 營業執照 · Cấp Phép 12 Nhóm Hàng (GĐ1–GĐ4)</h1>
-              <div style="font-size:13px;">Lệ phí: <strong>NT$100</strong> · Thi 10 câu (≥ 7 câu đạt) để mở thêm nhóm hàng bán tại chợ sỉ.</div>
+        <div class="retro-card" style="padding:10px 14px;flex-shrink:0;">
+          <div class="subscreen-header-row">
+            <div style="min-width:0;flex:1;">
+              <h1 class="font-signboard subscreen-header-title" style="font-size:19px;margin:0;">📋 營業執照 · Cấp Phép 12 Nhóm Hàng</h1>
+              <div class="subscreen-header-sub" style="font-size:12.5px;">Lệ phí: <strong>NT$100</strong> · Thi 10 câu (≥ 7 đạt) để mở thêm nhóm hàng.</div>
             </div>
-            <button type="button" data-action="back-street" class="btn-3d btn-cream">← Về 老街</button>
+            <button type="button" data-action="back-street" class="btn-3d btn-cream subscreen-back-btn">← Về 老街</button>
           </div>
         </div>
 
@@ -1335,7 +1453,7 @@ export function renderLicenseScreen(container) {
             : ''
         }
 
-        <div class="grid-4" style="flex:1;min-height:0;align-content:start;">
+        <div class="grid-4 market-list-scroll" style="flex:1;min-height:0;align-content:start;">
           ${CATEGORIES.map((cat) => {
             const unlocked = s.unlockedCategories.includes(cat.id);
             const stageLocked = (cat.stage ?? 1) > s.storeTier;
@@ -1398,9 +1516,9 @@ export function renderTeaHouseScreen(container) {
     <div class="interior-scroll-page">
       <div class="interior-room-frame interior-room-narrow" style="justify-content:center;">
         <div class="retro-card" style="padding:22px;">
-          <div class="flex-row-between" style="margin-bottom:14px;">
-            <h1 class="font-signboard" style="font-size:22px;margin:0;">🍵 茶館 · Gặp Bảo Vệ 虎哥 (Anh Hổ)</h1>
-            <button type="button" data-action="back" class="btn-3d btn-cream">← Về 老街</button>
+          <div class="subscreen-header-row" style="margin-bottom:14px;">
+            <h1 class="font-signboard subscreen-header-title" style="font-size:20px;margin:0;">🍵 茶館 · Bảo Vệ 虎哥 (Anh Hổ)</h1>
+            <button type="button" data-action="back" class="btn-3d btn-cream subscreen-back-btn">← Về 老街</button>
           </div>
           <div class="retro-card-sm" style="padding:18px;background:var(--panel-bg-alt);">
             ${
@@ -1436,16 +1554,16 @@ export function renderPetShopScreen(container) {
   container.innerHTML = `
     <div class="interior-scroll-page">
       <div class="interior-room-frame">
-        <div class="retro-card" style="padding:12px 18px;flex-shrink:0;">
-          <div class="flex-row-between">
-            <div>
-              <h1 class="font-signboard" style="font-size:20px;margin:0;">🐾 寵物店 · Đồ Dùng Thú Cưng</h1>
-              <div style="font-size:13px;">Nhập trực tiếp đồ thú cưng (lưu &amp; cộng từ mới ngay)</div>
+        <div class="retro-card" style="padding:10px 14px;flex-shrink:0;">
+          <div class="subscreen-header-row">
+            <div style="min-width:0;flex:1;">
+              <h1 class="font-signboard subscreen-header-title" style="font-size:19px;margin:0;">🐾 寵物店 · Đồ Dùng Thú Cưng</h1>
+              <div class="subscreen-header-sub" style="font-size:12.5px;">Nhập trực tiếp đồ thú cưng (lưu &amp; cộng từ mới ngay)</div>
             </div>
-            <button type="button" data-action="back" class="btn-3d btn-cream">← Về 老街</button>
+            <button type="button" data-action="back" class="btn-3d btn-cream subscreen-back-btn">← Về 老街</button>
           </div>
         </div>
-        <div class="grid-4" style="flex:1;min-height:0;align-content:start;">
+        <div class="grid-4 market-list-scroll" style="flex:1;min-height:0;align-content:start;">
           ${PET_VOCABULARY.map((item) => {
             const stock = s.inventory[item.id] ?? 0;
             return `

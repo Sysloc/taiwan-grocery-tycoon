@@ -551,7 +551,14 @@ function renderAll() {
   if (modalEl) {
     if (s.pendingChapterCutscene || s.replayingChapterId) {
       clearActiveModalKey();
-      renderStoryCutsceneModal(modalEl, { onRenderAll: renderAll });
+      renderStoryCutsceneModal(modalEl, {
+        onRenderAll: renderAll,
+        onBackToArchive: () => {
+          ui.roadmapOpen = false;
+          ui.archiveOpen = true;
+          renderAll();
+        },
+      });
     } else if (ui.roadmapOpen) {
       clearActiveModalKey();
       renderRoadmapModal(modalEl, {

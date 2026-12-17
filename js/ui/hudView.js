@@ -47,7 +47,7 @@ export function renderHud(container, callbacks) {
 
           ${
             s.currentScreen !== 'street' && s.currentScreen !== 'shop'
-              ? `<button type="button" data-action="go-street" class="hud-soft-pill" style="background:#FFF9EB;color:#2A180D;font-size:14px;">🏠 <span class="font-hanzi">老街</span></button>`
+              ? `<button type="button" data-action="go-street" aria-label="Về Phố Cổ 老街" class="hud-soft-pill hud-home-pill" style="background:#FFF9EB;color:#2A180D;font-size:14px;">🏠 <span class="font-hanzi hud-home-label">老街</span></button>`
               : ''
           }
         </div>

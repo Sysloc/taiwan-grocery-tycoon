@@ -239,14 +239,14 @@ export function renderB2bContractScreen(container) {
     <div class="interior-full-screen">
       <div class="retro-card interior-shell ls-studio-shell">
         <div class="modal-header" style="background:linear-gradient(90deg,#1E3A8A,#1D4ED8,#0369A1);">
-          <div class="hud-group" style="gap:10px;">
-            <span class="badge-pill font-hanzi" style="background:#F2B749;color:#3B2313;font-size:14px;">🌐 跨國貿易總部</span>
-            <span class="font-signboard" style="font-size:21px;font-weight:900;color:#FFF9DB;">Đàm Phán Xuất Khẩu B2B (GĐ8 · TOCFL C1)</span>
+          <div class="hud-group-nowrap" style="gap:8px;min-width:0;flex:1;overflow:hidden;">
+            <span class="badge-pill font-hanzi" style="background:#F2B749;color:#3B2313;font-size:13px;flex-shrink:0;">🌐 貿易總部</span>
+            <span class="font-signboard" style="font-size:clamp(14px,1.5vw,21px);font-weight:900;color:#FFF9DB;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">Đàm Phán Xuất Khẩu B2B (GĐ8)</span>
           </div>
-          <div class="hud-group" style="gap:8px;">
-            <span class="badge-pill" style="background:#E6F4EE;color:#145A3E;font-size:14px;">🚢 Thụ động: +${escapeHtml(formatNTD(passiveDaily))}/ngày</span>
-            <span class="badge-pill" style="background:#FEF3C7;font-size:14px;">Đã ký: ${signedIds.length}/${B2B_CONTRACT_SCENARIOS.length}</span>
-            <button type="button" data-b2b-act="back-street" class="btn-3d btn-cream" style="padding:5px 14px;font-size:14px;">← Về 老街</button>
+          <div class="hud-group-nowrap" style="gap:6px;flex-shrink:0;">
+            <span class="badge-pill hud-hide-portrait" style="background:#E6F4EE;color:#145A3E;font-size:13px;">🚢 +${escapeHtml(formatNTD(passiveDaily))}/ngày</span>
+            <span class="badge-pill hud-hide-portrait" style="background:#FEF3C7;font-size:13px;">Đã ký: ${signedIds.length}/${B2B_CONTRACT_SCENARIOS.length}</span>
+            <button type="button" data-b2b-act="back-street" class="btn-3d btn-cream subscreen-back-btn" style="padding:5px 12px;font-size:13.5px;">← Về 老街</button>
           </div>
         </div>
 

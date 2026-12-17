@@ -747,4 +747,127 @@ describe('福兔 AI Agent (v1.1) — Context Snapshot, Guardrails, Offline Fallb
       globalThis.fetch = origFetch;
     }
   });
+
+  it('TC-79: unlocks iOS AudioContext with 1-sample silent buffer + compressor, prefers zh-TW/Meijia/Ting-Ting & ducks BGM to 0.08 during TTS', () => {
+    const origAudioCtx = window.AudioContext;
+    const origSpeechSynth = window.speechSynthesis;
+    const origUtterance = window.SpeechSynthesisUtterance;
+
+    let silentBufferPlayed = false;
+    let compressorCreated = false;
+    let bgmDuckGainNode = null;
+    const spokenUtterances = [];
+
+    class MockGainNode {
+      constructor() {
+        this.gain = {
+          value: 1,
+          setTargetAtTime: (v) => {
+            this.gain.value = v;
+          },
+        };
+      }
+      connect() {}
+    }
+
+    let gainCount = 0;
+    window.AudioContext = function MockIOSAudioContext() {
+      this.state = 'running';
+      this.currentTime = 0;
+      this.destination = {};
+      this.resume = () => Promise.resolve();
+      this.createGain = () => {
+        gainCount += 1;
+        const g = new MockGainNode();
+        if (gainCount === 2) bgmDuckGainNode = g; // 1=masterGain, 2=bgmDuckGain
+        return g;
+      };
+      this.createDynamicsCompressor = () => {
+        compressorCreated = true;
+        return {
+          threshold: { value: 0 },
+          knee: { value: 0 },
+          ratio: { value: 0 },
+          attack: { value: 0 },
+          release: { value: 0 },
+          connect() {},
+        };
+      };
+      this.createBuffer = (ch, len, sr) => ({ ch, len, sr });
+      this.createBufferSource = () => ({
+        buffer: null,
+        connect() {},
+        start() {
+          silentBufferPlayed = true;
+        },
+      });
+    };
+
+    window.SpeechSynthesisUtterance = function MockUtterance(text) {
+      this.text = text;
+      this.lang = '';
+      this.volume = 0;
+      this.rate = 1;
+      this.pitch = 1;
+      this.voice = null;
+      this.onstart = null;
+      this.onend = null;
+      this.onerror = null;
+    };
+
+    window.speechSynthesis = {
+      getVoices: () => [
+        { name: 'Ting-Ting', lang: 'zh-Hans' },
+        { name: 'Meijia', lang: 'zh-TW' },
+      ],
+      resume: () => {},
+      cancel: () => {},
+      speak: (u) => {
+        spokenUtterances.push(u);
+      },
+    };
+
+    try {
+      soundEngine.stopBGM();
+      soundEngine.ctx = null;
+      soundEngine.bgmDuckGain = null;
+      soundEngine.iosSilentBufferPlayed = false;
+      soundEngine.mobileAudioUnlocked = false;
+      soundEngine.userGestureUnlocked = false;
+      soundEngine.muted = false;
+      soundEngine.voiceVolume = 1.0;
+
+      // 1. First trusted user gesture triggers synchronous 1-sample silent buffer & compressor chain
+      soundEngine.unlockMobileAudio({ isTrusted: true });
+      expect(silentBufferPlayed).toBe(true);
+      expect(compressorCreated).toBe(true);
+      expect(bgmDuckGainNode).not.toBeNull();
+      expect(bgmDuckGainNode.gain.value).toBe(1.0);
+
+      // 2. Taiwan Mandarin Meijia voice prioritized over Ting-Ting fallback
+      soundEngine.loadVoices();
+      expect(soundEngine.pickTaiwaneseVoice()?.name).toBe('Meijia');
+      soundEngine.cachedVoices = [{ name: 'Ting-Ting', lang: 'zh-Hans' }];
+      expect(soundEngine.pickTaiwaneseVoice()?.name).toBe('Ting-Ting');
+
+      // 3. TTS sets volume = 1.0, ducks BGM gain to 0.08 on start, and restores to 1.0 on end
+      soundEngine.speakChinese('菠蘿麵包');
+      expect(spokenUtterances.length).toBe(1);
+      const utt = spokenUtterances[0];
+      expect(utt.volume).toBe(1.0);
+      expect(utt.lang).toBe('zh-TW');
+      utt.onstart?.();
+      expect(bgmDuckGainNode.gain.value).toBe(0.08);
+      utt.onend?.();
+      expect(bgmDuckGainNode.gain.value).toBe(1.0);
+    } finally {
+      soundEngine.stopBGM();
+      soundEngine.ctx = null;
+      soundEngine.bgmDuckGain = null;
+      soundEngine.userGestureUnlocked = false;
+      window.AudioContext = origAudioCtx;
+      window.speechSynthesis = origSpeechSynth;
+      window.SpeechSynthesisUtterance = origUtterance;
+    }
+  });
 });

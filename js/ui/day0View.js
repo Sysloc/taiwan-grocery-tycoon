@@ -397,16 +397,16 @@ export function renderDay0Modal(container, { onComplete }) {
     <div class="modal-backdrop" style="z-index:65;">
       <div id="day0-modal-card" class="retro-card modal-card modal-card-xl ${popCls}">
         <div class="modal-header" style="background:#1B7A56;">
-          <div style="display:flex;align-items:center;gap:10px;">
-            <span style="font-size:22px;">🎓</span>
-            <div>
-              <div class="font-signboard" style="font-size:20px;font-weight:900;color:#FDE68A;">
-                Ngày 0: Tập Sự Mở Tiệm · 第0天 新手訓練 (${d0.completedBadge ? 'Hoàn tất!' : `Bước ${d0.step}/4`})
+          <div style="display:flex;align-items:center;gap:8px;min-width:0;flex:1;">
+            <span style="font-size:20px;flex-shrink:0;">🎓</span>
+            <div style="min-width:0;">
+              <div class="font-signboard" style="font-size:clamp(14px,1.5vw,20px);font-weight:900;color:#FDE68A;line-height:1.2;">
+                Ngày 0: Tập Sự Mở Tiệm (${d0.completedBadge ? 'Hoàn tất!' : `Bước ${d0.step}/4`})
               </div>
-              <div style="font-size:12px;">Khoá nhập môn tiếng Hoa Phồn thể Đài Loan cùng Phúc Thỏ (福兔)</div>
+              <div class="hud-hide-portrait" style="font-size:12px;">Khoá nhập môn tiếng Hoa Phồn thể Đài Loan cùng Phúc Thỏ (福兔)</div>
             </div>
           </div>
-          <button type="button" data-d0="skip" class="btn-3d btn-cream" style="padding:6px 12px;font-size:13px;">Bỏ qua nhập môn →</button>
+          <button type="button" data-d0="skip" class="btn-3d btn-cream subscreen-back-btn" style="padding:6px 12px;font-size:12.5px;">Bỏ qua →</button>
         </div>
 
         <div class="modal-body-scroll stack-md">

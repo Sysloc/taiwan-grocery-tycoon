@@ -23,13 +23,16 @@ a,
 
 /* Safe-Area Insets (iPhone Notch / Dynamic Island / Home Indicator) */
 .app-header-floating {
-  top: calc(8px + env(safe-area-inset-top, 0px));
-  left: calc(12px + env(safe-area-inset-left, 0px));
-  right: calc(12px + env(safe-area-inset-right, 0px));
+  top: 0;
+  left: 0;
+  right: 0;
+  padding-top: max(8px, env(safe-area-inset-top, 0px));
+  padding-right: max(12px, env(safe-area-inset-right, 0px));
+  padding-left: max(12px, env(safe-area-inset-left, 0px));
 }
 
 .interior-scroll-page {
-  padding-top: calc(64px + env(safe-area-inset-top, 0px));
+  padding-top: calc(56px + max(8px, env(safe-area-inset-top, 0px)));
   padding-right: calc(16px + env(safe-area-inset-right, 0px));
   padding-bottom: calc(12px + env(safe-area-inset-bottom, 0px));
   padding-left: calc(16px + env(safe-area-inset-left, 0px));
@@ -37,10 +40,10 @@ a,
 
 .modal-backdrop {
   padding:
-    calc(10px + env(safe-area-inset-top, 0px))
-    calc(10px + env(safe-area-inset-right, 0px))
-    calc(10px + env(safe-area-inset-bottom, 0px))
-    calc(10px + env(safe-area-inset-left, 0px));
+    max(10px, env(safe-area-inset-top, 0px))
+    max(10px, env(safe-area-inset-right, 0px))
+    max(10px, env(safe-area-inset-bottom, 0px))
+    max(10px, env(safe-area-inset-left, 0px));
 }
 
 .wayfinder-pill-left {
@@ -83,14 +86,14 @@ html.mobile-keyboard-open .modal-card {
   }
 
   .app-header-floating {
-    top: calc(6px + env(safe-area-inset-top, 0px));
-    left: calc(6px + env(safe-area-inset-left, 0px));
-    right: calc(6px + env(safe-area-inset-right, 0px));
+    padding-top: max(8px, env(safe-area-inset-top, 0px));
+    padding-left: max(6px, env(safe-area-inset-left, 0px));
+    padding-right: max(6px, env(safe-area-inset-right, 0px));
   }
 
   .interior-scroll-page {
     padding:
-      calc(54px + env(safe-area-inset-top, 0px))
+      calc(48px + max(8px, env(safe-area-inset-top, 0px)))
       calc(10px + env(safe-area-inset-right, 0px))
       calc(10px + env(safe-area-inset-bottom, 0px))
       calc(10px + env(safe-area-inset-left, 0px));
@@ -122,9 +125,9 @@ html.mobile-keyboard-open .modal-card {
   }
 
   .app-header-floating {
-    top: calc(4px + env(safe-area-inset-top, 0px));
-    left: calc(4px + env(safe-area-inset-left, 0px));
-    right: calc(4px + env(safe-area-inset-right, 0px));
+    padding-top: max(8px, env(safe-area-inset-top, 0px));
+    padding-left: max(4px, env(safe-area-inset-left, 0px));
+    padding-right: max(4px, env(safe-area-inset-right, 0px));
   }
 
   .hud-row-single {
@@ -133,6 +136,10 @@ html.mobile-keyboard-open .modal-card {
 
   .hud-group-nowrap {
     gap: 3px;
+  }
+
+  .hud-home-label {
+    display: none !important;
   }
 
   .wood-frame-pill {
@@ -193,7 +200,7 @@ html.mobile-keyboard-open .modal-card {
 
   .interior-scroll-page {
     padding:
-      calc(48px + env(safe-area-inset-top, 0px))
+      calc(44px + max(8px, env(safe-area-inset-top, 0px)))
       calc(6px + env(safe-area-inset-right, 0px))
       calc(6px + env(safe-area-inset-bottom, 0px))
       calc(6px + env(safe-area-inset-left, 0px));
@@ -205,9 +212,13 @@ html.mobile-keyboard-open .modal-card {
 
   /* Street View Portrait: keep street & 福兔 patrol crisp and unobstructed */
   .street-context-pill {
-    top: calc(48px + env(safe-area-inset-top, 0px));
-    max-width: 94vw;
-    font-size: 11.5px;
+    top: calc(44px + max(8px, env(safe-area-inset-top, 0px)));
+    max-width: min(calc(100vw - 14px), 720px);
+  }
+
+  .street-ticker-pill {
+    padding: 4px 12px !important;
+    font-size: 11.5px !important;
   }
 
   .street-facades-strip {
@@ -231,14 +242,14 @@ html.mobile-keyboard-open .modal-card {
   }
 
   /* Indoor Shop Portrait: Shift Bar top, Walkway ~24dvh right below it, 4 Storefront Zones in 2x2 Grid */
-  .interior-room-frame > .retro-card-sm:first-of-type {
+  .shop-shift-bar {
     order: -2;
     padding: 4px 8px !important;
     gap: 4px !important;
     flex-wrap: wrap !important;
   }
 
-  .interior-room-frame > .retro-card-sm:first-of-type .hud-group {
+  .shop-shift-bar .hud-group {
     flex-wrap: wrap !important;
     gap: 4px !important;
   }
@@ -455,9 +466,9 @@ html.mobile-keyboard-open .modal-card {
   }
 
   .app-header-floating {
-    top: calc(3px + env(safe-area-inset-top, 0px));
-    left: calc(6px + env(safe-area-inset-left, 0px));
-    right: calc(6px + env(safe-area-inset-right, 0px));
+    padding-top: max(4px, env(safe-area-inset-top, 0px));
+    padding-left: max(6px, env(safe-area-inset-left, 0px));
+    padding-right: max(6px, env(safe-area-inset-right, 0px));
   }
 
   .hud-row-single {
@@ -693,5 +704,417 @@ html.mobile-keyboard-open .modal-card {
 
   .futu-input-bar {
     padding: 6px 10px calc(6px + env(safe-area-inset-bottom, 0px));
+  }
+}
+
+/* ==================== Mobile & Compact Tablet Overhaul (<= 768px): Market Scroll, Storyline Reader, 9-Stage Roadmap Grid ==================== */
+@media (max-width: 768px) {
+  /* 1. Wholesale Market: Compact single-row sticky header & bottom bar so >= 65% of viewport scrolls vertically */
+  .market-top-header {
+    padding: 6px 10px !important;
+    gap: 6px !important;
+  }
+
+  .market-header-left {
+    gap: 6px !important;
+  }
+
+  .market-header-title {
+    font-size: 15px !important;
+  }
+
+  .market-title-sub {
+    display: none;
+  }
+
+  .market-budget-pill {
+    font-size: 11.5px !important;
+    padding: 2px 7px !important;
+  }
+
+  .market-event-desktop-pill {
+    display: none !important;
+  }
+
+  .market-event-mobile-pill {
+    display: inline-flex !important;
+  }
+
+  .market-back-btn {
+    padding: 5px 10px !important;
+    font-size: 12.5px !important;
+    min-height: 34px;
+  }
+
+  .market-card-shell {
+    padding: 8px 10px !important;
+    gap: 6px !important;
+    border-radius: 18px !important;
+  }
+
+  .market-step-title {
+    font-size: 14px !important;
+  }
+
+  .market-step-sub {
+    font-size: 11.5px !important;
+  }
+
+  .market-item-btn {
+    padding: 7px 8px !important;
+    gap: 6px !important;
+  }
+
+  .market-item-btn .font-hanzi {
+    font-size: 17px !important;
+  }
+
+  .market-bottom-bar {
+    padding-top: 6px !important;
+    gap: 6px !important;
+  }
+
+  .market-bottom-bar-split {
+    flex-wrap: wrap !important;
+    row-gap: 4px !important;
+  }
+
+  .market-summary-text {
+    font-size: 12.5px !important;
+  }
+
+  .market-summary-rem {
+    display: none;
+  }
+
+  .market-cta-btn {
+    padding: 7px 11px !important;
+    font-size: 13px !important;
+    min-height: 38px;
+  }
+
+  .market-cta-primary {
+    flex: 1 1 auto;
+  }
+
+  .market-mini-btn {
+    padding: 4px 8px !important;
+    font-size: 11.5px !important;
+    min-height: 32px;
+  }
+
+  .market-learn-grid {
+    display: flex !important;
+    flex-direction: column !important;
+    overflow-y: auto !important;
+    -webkit-overflow-scrolling: touch;
+    overscroll-behavior: contain;
+    touch-action: pan-y;
+    gap: 10px !important;
+    padding-top: 6px !important;
+  }
+
+  .market-learn-left {
+    flex-shrink: 0;
+  }
+
+  .market-stall-art {
+    display: none !important;
+  }
+
+  .market-learn-right {
+    margin-top: 14px;
+    flex-shrink: 0;
+  }
+
+  .market-learn-card-inner {
+    padding: 14px 12px 16px !important;
+  }
+
+  /* 2. Storyline Archive (Cốt truyện) & Chapter Reader: max-height 90dvh flex column + touch vertical scroll */
+  .archive-modal-shell {
+    width: min(100%, 96vw);
+    height: min(90dvh, 760px);
+    max-height: 90dvh;
+    border-radius: 18px !important;
+  }
+
+  .archive-grid-3x3 {
+    display: flex !important;
+    flex-direction: column !important;
+    gap: 10px !important;
+    padding: 10px 12px !important;
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto !important;
+    -webkit-overflow-scrolling: touch;
+    overscroll-behavior: contain;
+    touch-action: pan-y;
+  }
+
+  .archive-chapter-card {
+    flex-shrink: 0 !important;
+    overflow: visible !important;
+  }
+
+  .archive-chapter-main-btn {
+    min-height: 54px;
+    padding: 10px 12px;
+    touch-action: pan-y;
+  }
+
+  .story-cutscene-shell {
+    width: min(100%, 96vw);
+    height: auto;
+    max-height: 90dvh;
+    border-radius: 18px !important;
+  }
+
+  .story-cutscene-scroll-area {
+    overflow-y: auto !important;
+    -webkit-overflow-scrolling: touch;
+    overscroll-behavior: contain;
+    touch-action: pan-y;
+  }
+
+  .story-cutscene-diorama {
+    height: auto;
+    min-height: 104px;
+    max-height: 140px;
+    padding: 6px 10px;
+    gap: 6px;
+  }
+
+  .story-diorama-storefront {
+    width: 96px;
+  }
+
+  .story-stage-ribbon {
+    display: none;
+  }
+
+  .story-cutscene-body {
+    grid-template-columns: 1fr !important;
+    overflow: visible !important;
+    padding: 10px 12px !important;
+    gap: 10px !important;
+    flex: none !important;
+  }
+
+  .story-lang-panel,
+  .story-right-col {
+    overflow: visible !important;
+    flex: none !important;
+    gap: 8px;
+  }
+
+  .story-zh-text {
+    font-size: 17px !important;
+    line-height: 1.65 !important;
+  }
+
+  .story-phonetic-line,
+  .story-zhuyin-line {
+    display: block !important;
+    -webkit-line-clamp: unset !important;
+    overflow: visible !important;
+    line-height: 1.5 !important;
+    font-size: 13.5px !important;
+  }
+
+  .story-vi-text {
+    font-size: 15px !important;
+    line-height: 1.65 !important;
+  }
+
+  .story-cutscene-footer {
+    padding: 8px 12px !important;
+    gap: 8px !important;
+  }
+
+  .story-mobile-only-inline {
+    display: inline !important;
+  }
+
+  /* 3. Roadmap (Lộ trình) 9-Stage Responsive 2-Column Vertical Card Grid */
+  .roadmap-modal-shell {
+    width: min(100%, 96vw);
+    height: min(90dvh, 780px);
+    max-height: 90dvh;
+    border-radius: 18px !important;
+  }
+
+  .roadmap-modal-body {
+    padding: 10px 12px !important;
+    gap: 12px !important;
+    overflow-y: auto !important;
+    -webkit-overflow-scrolling: touch;
+    overscroll-behavior: contain;
+    touch-action: pan-y;
+  }
+
+  .roadmap-timeline-grid {
+    display: grid !important;
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 10px !important;
+    flex-shrink: 0;
+  }
+
+  .roadmap-node {
+    align-items: flex-start !important;
+    text-align: left !important;
+    padding: 10px !important;
+    gap: 4px !important;
+    min-height: 96px;
+    border-radius: 14px !important;
+    touch-action: pan-y;
+  }
+
+  .roadmap-node-top {
+    flex-direction: row !important;
+    align-items: center !important;
+    justify-content: space-between !important;
+    gap: 4px !important;
+  }
+
+  .roadmap-node-circle {
+    display: none !important;
+  }
+
+  .roadmap-node-status-pill {
+    display: inline-flex !important;
+    align-items: center;
+    padding: 2px 6px;
+    border-radius: 999px;
+    font-size: 10px;
+    font-weight: 900;
+    border: 1.5px solid #4A3525;
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+
+  .roadmap-node-status-pill.is-done {
+    background: #1B7A56;
+    color: #FFFDF7;
+  }
+
+  .roadmap-node-status-pill.is-cur {
+    background: #F59E0B;
+    color: #FFFDF7;
+  }
+
+  .roadmap-node-status-pill.is-locked {
+    background: #E2E8F0;
+    color: #475569;
+  }
+
+  .roadmap-node-hz {
+    font-size: 15px !important;
+    text-align: left !important;
+    white-space: normal !important;
+    line-height: 1.2 !important;
+  }
+
+  .roadmap-node-vi {
+    display: block !important;
+    font-size: 11.5px;
+    font-weight: 800;
+    color: #5C3A21;
+    line-height: 1.25;
+  }
+
+  .roadmap-node-goal {
+    display: block !important;
+    font-size: 11px;
+    font-weight: 800;
+    color: #1B7A56;
+    margin-top: auto;
+    padding-top: 3px;
+    line-height: 1.25;
+  }
+
+  .roadmap-detail-grid {
+    grid-template-columns: 1fr !important;
+    overflow: visible !important;
+    flex: none !important;
+    gap: 10px !important;
+  }
+}
+
+/* ==================== Narrow Mobile Header Audit (< 640px) ==================== */
+@media (max-width: 640px) {
+  .subscreen-header-row,
+  .modal-header {
+    display: flex !important;
+    align-items: center !important;
+    justify-content: space-between !important;
+    flex-wrap: nowrap !important;
+    gap: 6px !important;
+  }
+
+  .subscreen-header-sub {
+    display: none;
+  }
+
+  .subscreen-back-btn,
+  .modal-header .btn-3d {
+    flex-shrink: 0 !important;
+    white-space: nowrap !important;
+  }
+
+  .hud-home-label {
+    display: none !important;
+  }
+
+  .wood-frame-pill {
+    padding: 2px 4px 2px 3px;
+    gap: 2px;
+  }
+
+  .wood-frame-pill svg {
+    width: 16px;
+    height: 16px;
+  }
+
+  .wood-parchment-well {
+    padding: 1px 4px;
+    font-size: 10.5px !important;
+  }
+
+  .scroll-paper {
+    height: 26px;
+    padding: 0 5px !important;
+    font-size: 10.5px !important;
+  }
+
+  .hud-soft-pill {
+    min-height: 30px;
+    padding: 2px 5px !important;
+    font-size: 10.5px !important;
+  }
+
+  .wood-circle-btn {
+    width: 28px;
+    height: 28px;
+    font-size: 12px;
+  }
+}
+
+/* Very narrow mobile (< 360px): 1-column Roadmap grid */
+@media (max-width: 520px) {
+  .market-list-scroll .grid-4 {
+    grid-template-columns: 1fr !important;
+  }
+
+  .market-item-btn {
+    min-height: 74px;
+    padding: 10px 12px !important;
+    gap: 10px !important;
+  }
+}
+
+@media (max-width: 359px) {
+  .roadmap-timeline-grid {
+    grid-template-columns: 1fr !important;
   }
 }

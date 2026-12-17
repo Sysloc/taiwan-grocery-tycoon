@@ -91,8 +91,8 @@ function renderStudyCardsHtml(cards, s) {
           const rads = Array.isArray(card.radicals) ? card.radicals : [];
           return `
             <div class="retro-card-sm futu-study-card">
-              <div class="flex-row-between" style="gap:6px;align-items:flex-start;">
-                <div>
+              <div class="futu-study-card-header">
+                <div class="futu-study-card-title">
                   <div class="font-hanzi futu-card-hanzi">${escapeHtml(card.zh)}</div>
                   ${renderPhoneticsLine(card, s)}
                 </div>
@@ -189,8 +189,8 @@ function renderToolProposalHtml(msg, s) {
     const rads = Array.isArray(prop.radicals) ? prop.radicals : [];
     return `
       <div class="retro-card-sm futu-proposal-box" style="background:#FFFBF0;">
-        <div class="flex-row-between" style="gap:6px;align-items:flex-start;">
-          <div>
+        <div class="futu-study-card-header">
+          <div class="futu-study-card-title">
             <div class="font-hanzi" style="font-size:20px;font-weight:900;color:#1F1108;">${escapeHtml(prop.zh)}</div>
             ${renderPhoneticsLine(prop, s)}
           </div>
@@ -239,9 +239,9 @@ function renderToolProposalHtml(msg, s) {
               const isRight = picked === q.correctOptionId;
               return `
                 <div class="futu-drill-q">
-                  <div class="flex-row-between" style="gap:6px;">
-                    <div style="font-size:12.5px;font-weight:800;">Câu ${qIdx + 1}/${questions.length}: <span class="font-hanzi" style="font-size:15px;">${escapeHtml(q.zh)}</span></div>
-                    <button type="button" data-futu-speak="${escapeHtml(q.zh)}" aria-label="Nghe từ ${escapeHtml(q.zh)}" class="btn-3d btn-cream" style="padding:2px 7px;font-size:11px;min-height:26px;">🔊</button>
+                  <div class="futu-study-card-header" style="align-items:center;">
+                    <div class="futu-study-card-title" style="font-size:12.5px;font-weight:800;">Câu ${qIdx + 1}/${questions.length}: <span class="font-hanzi" style="font-size:15px;">${escapeHtml(q.zh)}</span></div>
+                    <button type="button" data-futu-speak="${escapeHtml(q.zh)}" aria-label="Nghe từ ${escapeHtml(q.zh)}" class="btn-3d btn-cream futu-speak-btn" style="padding:2px 7px;font-size:11px;min-height:26px;">🔊</button>
                   </div>
                   ${renderPhoneticsLine(q, s)}
                   <div class="futu-drill-opts">

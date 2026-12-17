@@ -262,14 +262,14 @@ export function renderLivestreamScreen(container) {
     <div class="interior-full-screen">
       <div class="retro-card interior-shell ls-studio-shell">
         <div class="modal-header" style="background:linear-gradient(90deg,#0F766E,#0D9488,#0284C7);">
-          <div class="hud-group" style="gap:10px;">
-            <span class="badge-pill" style="background:#DC2626;color:#FFFDF7;border-color:#7F1D1D;font-size:14px;">🔴 LIVE · 直播帶貨</span>
-            <span class="font-signboard" style="font-size:21px;font-weight:900;color:#FFF9DB;">智慧電商中心 · Phòng Livestream (GĐ7 · TOCFL Pre-C1)</span>
+          <div class="hud-group-nowrap" style="gap:8px;min-width:0;flex:1;overflow:hidden;">
+            <span class="badge-pill" style="background:#DC2626;color:#FFFDF7;border-color:#7F1D1D;font-size:13px;flex-shrink:0;">🔴 LIVE</span>
+            <span class="font-signboard" style="font-size:clamp(14px,1.5vw,21px);font-weight:900;color:#FFF9DB;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">智慧電商中心 · Livestream (GĐ7)</span>
           </div>
-          <div class="hud-group" style="gap:8px;">
-            <span class="badge-pill" style="background:#FEF3C7;font-size:14px;">Đã phát: ${doneCount}/${LIVESTREAM_SCENARIOS.length}</span>
-            <span data-ls-timer-text class="badge-pill" style="background:#FFFDF7;font-size:14px;">⏱ ${ls.secondsLeft}s</span>
-            <button type="button" data-ls-act="back-street" class="btn-3d btn-cream" style="padding:5px 14px;font-size:14px;">← Về 老街</button>
+          <div class="hud-group-nowrap" style="gap:6px;flex-shrink:0;">
+            <span class="badge-pill hud-hide-portrait" style="background:#FEF3C7;font-size:13px;">Đã phát: ${doneCount}/${LIVESTREAM_SCENARIOS.length}</span>
+            <span data-ls-timer-text class="badge-pill" style="background:#FFFDF7;font-size:13px;">⏱ ${ls.secondsLeft}s</span>
+            <button type="button" data-ls-act="back-street" class="btn-3d btn-cream subscreen-back-btn" style="padding:5px 12px;font-size:13.5px;">← Về 老街</button>
           </div>
         </div>
 

@@ -114,28 +114,34 @@ export function renderStoryCutsceneModal(container, callbacks = {}) {
       <div class="retro-card story-cutscene-shell ${popCls}" role="dialog" aria-modal="true">
         <!-- Top Crimson & Gold Scroll Header -->
         <div class="modal-header story-cutscene-header">
-          <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;min-width:0;">
-            <span class="badge-pill font-hanzi" style="background:#F2B749;color:#3B2313;font-size:12px;">
+          <div style="display:flex;align-items:center;gap:6px;min-width:0;flex:1;overflow:hidden;">
+            ${
+              isReplay
+                ? `<button type="button" data-story-action="back-to-archive" class="btn-3d btn-cream subscreen-back-btn" style="padding:4px 10px;font-size:12px;">← Danh sách</button>`
+                : ''
+            }
+            <span class="badge-pill font-hanzi hud-hide-portrait" style="background:#F2B749;color:#3B2313;font-size:12px;flex-shrink:0;">
               ${escapeHtml(ch.actTitle_vi)}
             </span>
-            <span class="badge-pill" style="background:#DBEAFE;color:#1E3A8A;font-size:12px;">
+            <span class="badge-pill hud-hide-portrait" style="background:#DBEAFE;color:#1E3A8A;font-size:12px;flex-shrink:0;">
               🎓 ${escapeHtml(stageMeta.tocflLabel)}
             </span>
-            <span class="font-signboard" style="font-size:clamp(15px,1.6vw,21px);font-weight:900;color:#FFF9DB;">
+            <span class="font-signboard" style="font-size:clamp(14px,1.5vw,20px);font-weight:900;color:#FFF9DB;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">
               🏮 ${escapeHtml(ch.title_zh)} · ${escapeHtml(ch.title_vi)}
             </span>
           </div>
-          <div class="hud-group" style="gap:6px;flex-shrink:0;">
-            <button type="button" data-story-action="toggle-pinyin" class="btn-3d ${cutsceneShowPinyin ? 'btn-gold' : 'btn-cream'}" style="padding:4px 10px;font-size:12px;">
+          <div class="hud-group-nowrap" style="gap:5px;flex-shrink:0;">
+            <button type="button" data-story-action="toggle-pinyin" class="btn-3d ${cutsceneShowPinyin ? 'btn-gold' : 'btn-cream'} hud-hide-portrait" style="padding:4px 10px;font-size:12px;">
               Pinyin ${cutsceneShowPinyin ? 'ON' : 'OFF'}
             </button>
-            <button type="button" data-story-action="speak-story" class="btn-3d btn-jade" style="padding:4px 12px;font-size:12px;">
-              🔊 Nghe kể chuyện
+            <button type="button" data-story-action="speak-story" aria-label="Nghe kể chuyện" class="btn-3d btn-jade" style="padding:4px 10px;font-size:12px;">
+              🔊 <span class="hud-hide-portrait">Nghe kể chuyện</span>
             </button>
-            ${isReplay ? `<button type="button" data-story-action="close-replay" class="btn-3d btn-cream" style="padding:4px 10px;font-size:12px;">✕</button>` : ''}
+            ${isReplay ? `<button type="button" data-story-action="close-replay" aria-label="Đóng chương truyện" class="btn-3d btn-cream" style="padding:4px 10px;font-size:12px;">✕</button>` : ''}
           </div>
         </div>
 
+        <div class="story-cutscene-scroll-area" data-story-reader-scroll="true">
         <!-- Center Illustrated Diorama (Storefront + Featured Cast + Fireworks) -->
         <div class="story-cutscene-diorama">
           ${fireworksSvg}
@@ -216,13 +222,14 @@ export function renderStoryCutsceneModal(container, callbacks = {}) {
             </div>
           </div>
         </div>
+        </div>
 
         <!-- Bottom Action Bar -->
         <div class="story-cutscene-footer">
-          <button type="button" data-story-action="speak-story" class="btn-3d btn-gold" style="padding:8px 16px;font-size:13px;">
-            🔊 Nghe giọng Đài Loan (zh-TW)
+          <button type="button" data-story-action="speak-story" class="btn-3d btn-gold" style="padding:8px 14px;font-size:13px;">
+            🔊 <span class="hud-hide-portrait">Nghe giọng Đài Loan (zh-TW)</span><span class="story-mobile-only-inline">Nghe zh-TW</span>
           </button>
-          <button type="button" data-story-action="${isReplay ? 'close-replay' : 'finish-cutscene'}" class="btn-3d btn-jade" style="padding:9px 24px;font-size:15px;">
+          <button type="button" data-story-action="${isReplay ? 'close-replay' : 'finish-cutscene'}" class="btn-3d btn-jade" style="padding:9px 20px;font-size:14.5px;">
             ${isReplay ? 'Đóng chương truyện ✕' : `Bắt đầu hành trình ${stageMeta.badgeLabel} →`}
           </button>
         </div>
@@ -251,6 +258,18 @@ export function renderStoryCutsceneModal(container, callbacks = {}) {
     soundEngine.playSfx('click');
     cutsceneShowPinyin = !cutsceneShowPinyin;
     renderStoryCutsceneModal(container, callbacks);
+  });
+
+  container.querySelectorAll('[data-story-action="back-to-archive"]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      soundEngine.playSfx('click');
+      closeStoryReplay();
+      if (callbacks.onBackToArchive) {
+        callbacks.onBackToArchive();
+      } else {
+        callbacks.onRenderAll?.();
+      }
+    });
   });
 
   container.querySelectorAll('[data-story-action="close-replay"]').forEach((btn) => {
@@ -298,36 +317,47 @@ export function renderRoadmapModal(container, callbacks = {}) {
     : '';
 
   const isAlreadyOpen = Boolean(container.querySelector('.roadmap-modal-shell'));
+  const prevScrollTop = isAlreadyOpen
+    ? container.querySelector('.roadmap-modal-body')?.scrollTop ?? 0
+    : 0;
   const popCls = isAlreadyOpen ? '' : 'animate-pop-in';
 
   container.innerHTML = `
     <div class="modal-backdrop" style="z-index:55;padding:10px;">
       <div class="retro-card roadmap-modal-shell ${popCls}" role="dialog" aria-modal="true">
-        <div class="modal-header" style="background:#5C3A21;padding:10px 18px;">
-          <span class="font-signboard" style="font-size:19px;font-weight:900;color:#F2B749;">
-            🏛️ 九階商業帝國藍圖 · Lộ Trình 9 Giai Đoạn (GĐ1 → GĐ9)
+        <div class="modal-header" style="background:#5C3A21;padding:10px 14px;">
+          <span class="font-signboard" style="font-size:clamp(14px,1.5vw,19px);font-weight:900;color:#F2B749;min-width:0;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">
+            🏛️ 九階商業帝國藍圖 · Lộ Trình 9 GĐ
           </span>
-          <div class="hud-group" style="gap:8px;">
-            <button type="button" data-roadmap-action="open-archive" class="btn-3d btn-gold" style="padding:5px 12px;font-size:12px;">
+          <div class="hud-group-nowrap" style="gap:6px;flex-shrink:0;">
+            <button type="button" data-roadmap-action="open-archive" class="btn-3d btn-gold" style="padding:5px 10px;font-size:12px;white-space:nowrap;">
               📖 Cốt truyện (${currentStage}/9)
             </button>
-            <button type="button" data-roadmap-action="close" class="btn-3d btn-cream" style="padding:4px 10px;">✕</button>
+            <button type="button" data-roadmap-action="close" aria-label="Đóng lộ trình" class="btn-3d btn-cream" style="padding:4px 10px;">✕</button>
           </div>
         </div>
 
-        <div class="roadmap-modal-body">
-          <!-- Horizontal 9-Node Evolution Timeline -->
+        <div class="roadmap-modal-body" data-roadmap-scroll="true">
+          <!-- 9-Stage Evolution Timeline (9-col horizontal on Desktop, 2-col vertical grid on Mobile <= 768px) -->
           <div class="roadmap-timeline-grid">
             ${STORE_STAGES.map((st) => {
               const isDone = st.stage < currentStage;
               const isCur = st.stage === currentStage;
               const isSel = st.stage === sel.stage;
               const statusIcon = isDone ? '✓' : isCur ? '★' : '🔒';
+              const statusLabelVi = isDone ? 'Hoàn thành' : isCur ? 'Hiện tại' : 'Khoá';
+              const goalMoney = st.targetMoney ?? st.moneyGoal ?? st.reqMoney ?? 0;
+              const goalWords = st.targetWords ?? st.wordsGoal ?? st.reqWords ?? 0;
               return `
-                <button type="button" data-roadmap-stage="${st.stage}" class="roadmap-node ${isSel ? 'selected' : ''} ${isCur ? 'current' : ''} ${isDone ? 'done' : ''}">
-                  <span class="roadmap-node-badge">${st.badgeLabel} · ${escapeHtml(st.tocflCode)}</span>
-                  <span class="roadmap-node-circle">${statusIcon}</span>
+                <button type="button" data-roadmap-stage="${st.stage}" class="roadmap-node ${isSel ? 'selected' : ''} ${isCur ? 'current' : ''} ${isDone ? 'done' : 'locked-stage'}">
+                  <div class="roadmap-node-top">
+                    <span class="roadmap-node-badge">${st.badgeLabel} · ${escapeHtml(st.tocflCode)}</span>
+                    <span class="roadmap-node-circle" aria-hidden="true">${statusIcon}</span>
+                    <span class="roadmap-node-status-pill ${isDone ? 'is-done' : isCur ? 'is-cur' : 'is-locked'}">${statusIcon} ${statusLabelVi}</span>
+                  </div>
                   <span class="font-hanzi roadmap-node-hz">${escapeHtml(st.storeTypeHanzi.replace('九五至尊 · ', ''))}</span>
+                  <span class="roadmap-node-vi">${escapeHtml(st.storeTypeVi)}</span>
+                  <span class="roadmap-node-goal">🎯 ${formatNTD(goalMoney)} · ${goalWords.toLocaleString('en-US')} từ</span>
                 </button>
               `;
             }).join('')}
@@ -411,6 +441,11 @@ export function renderRoadmapModal(container, callbacks = {}) {
     </div>
   `;
 
+  if (prevScrollTop > 0) {
+    const bodyEl = container.querySelector('.roadmap-modal-body');
+    if (bodyEl) bodyEl.scrollTop = prevScrollTop;
+  }
+
   container.querySelectorAll('[data-roadmap-stage]').forEach((btn) => {
     btn.addEventListener('click', () => {
       soundEngine.playSfx('click');
@@ -453,44 +488,54 @@ export function renderChronicleArchiveModal(container, callbacks = {}) {
 
   container.innerHTML = `
     <div class="modal-backdrop" style="z-index:55;padding:10px;">
-      <div class="retro-card archive-modal-shell ${popCls}">
-        <div class="modal-header" style="background:#C83E37;padding:10px 18px;">
-          <span class="font-signboard" style="font-size:19px;font-weight:900;color:#FFF9DB;">
-            📖 老街編年史 · Kho Cốt Truyện 9 Chương (${currentStage}/9 đã mở)
+      <div class="retro-card archive-modal-shell ${popCls}" role="dialog" aria-modal="true" aria-label="Kho Cốt Truyện 9 Chương">
+        <div class="modal-header" style="background:#C83E37;padding:10px 14px;">
+          <span class="font-signboard" style="font-size:clamp(14px,1.5vw,19px);font-weight:900;color:#FFF9DB;min-width:0;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">
+            📖 老街編年史 · Cốt Truyện (${currentStage}/9)
           </span>
-          <div class="hud-group" style="gap:8px;">
-            <button type="button" data-archive-action="open-roadmap" class="btn-3d btn-gold" style="padding:5px 12px;font-size:12px;">
-              🏛️ Lộ trình 9 GĐ
+          <div class="hud-group-nowrap" style="gap:6px;flex-shrink:0;">
+            <button type="button" data-archive-action="open-roadmap" class="btn-3d btn-gold" style="padding:5px 10px;font-size:12px;white-space:nowrap;">
+              🏛️ Lộ trình
             </button>
-            <button type="button" data-archive-action="close" class="btn-3d btn-cream" style="padding:4px 10px;">✕</button>
+            <button type="button" data-archive-action="close" aria-label="Đóng cốt truyện" class="btn-3d btn-cream" style="padding:4px 10px;">✕</button>
           </div>
         </div>
 
-        <div class="archive-grid-3x3">
+        <div class="archive-grid-3x3" data-archive-scroll="true">
           ${STORE_STAGES.map((st) => {
             const unlocked = st.stage <= currentStage;
             return `
               <div class="retro-card-sm archive-chapter-card ${unlocked ? 'unlocked' : 'locked'}">
-                <div class="flex-row-between">
-                  <span class="badge-pill font-hanzi" style="background:${unlocked ? '#DCFCE7' : '#E2E8F0'};color:${unlocked ? '#15803D' : '#475569'};font-size:11px;">
-                    ${unlocked ? `✓ ${st.badgeLabel}` : `🔒 ${st.badgeLabel}`} · ${escapeHtml(st.tocflCode)}
-                  </span>
-                  <span style="font-size:10px;font-weight:800;opacity:0.75;">Hồi ${st.chapter.act === 1 ? 'I' : st.chapter.act === 2 ? 'II' : 'III'}</span>
-                </div>
-                <div class="font-hanzi" style="font-size:15px;font-weight:900;color:${unlocked ? '#C83E37' : '#64748B'};margin-top:3px;">
-                  ${escapeHtml(st.storeTypeHanzi)}
-                </div>
-                <div style="font-size:12px;font-weight:800;color:#3B2313;line-height:1.25;">
-                  ${unlocked ? escapeHtml(st.chapter.title_vi) : `Mở tại ${st.reqRep.toLocaleString('en-US')} Uy tín · ${formatNTD(st.reqMoney)} · ${st.reqWords} từ`}
-                </div>
-                <div style="margin-top:auto;display:flex;gap:6px;padding-top:4px;">
-                  ${
-                    unlocked
-                      ? `<button type="button" data-archive-read="${st.stage}" class="btn-3d btn-jade" style="flex:1;padding:5px 8px;font-size:12px;">📖 Đọc Chương ${st.stage}</button>
-                         <button type="button" data-archive-speak="${st.stage}" class="btn-3d btn-gold" style="padding:5px 9px;font-size:12px;" title="Nghe giọng Đài Loan">🔊</button>`
-                      : `<div style="font-size:11px;font-weight:800;color:#64748B;width:100%;text-align:center;">🔒 Chưa mở khoá</div>`
-                  }
-                </div>
+                <button
+                  type="button"
+                  ${unlocked ? `data-archive-read="${st.stage}"` : `data-archive-locked="${st.stage}" aria-disabled="true"`}
+                  class="archive-chapter-main-btn ${unlocked ? 'is-unlocked' : 'is-locked'}"
+                >
+                  <div class="flex-row-between" style="width:100%;flex-wrap:nowrap;gap:6px;">
+                    <span class="badge-pill font-hanzi" style="background:${unlocked ? '#DCFCE7' : '#E2E8F0'};color:${unlocked ? '#15803D' : '#475569'};font-size:11px;padding:2px 8px;">
+                      ${unlocked ? `✓ ${st.badgeLabel}` : `🔒 ${st.badgeLabel}`} · ${escapeHtml(st.tocflCode)}
+                    </span>
+                    <span style="font-size:10.5px;font-weight:800;opacity:0.75;flex-shrink:0;">Hồi ${st.chapter.act === 1 ? 'I' : st.chapter.act === 2 ? 'II' : 'III'}</span>
+                  </div>
+                  <div class="font-hanzi" style="font-size:16px;font-weight:900;color:${unlocked ? '#C83E37' : '#64748B'};margin-top:3px;">
+                    Chương ${st.stage} · ${escapeHtml(st.storeTypeHanzi)}
+                  </div>
+                  <div style="font-size:12.5px;font-weight:800;color:#3B2313;line-height:1.35;">
+                    ${unlocked ? escapeHtml(st.chapter.title_vi) : `Mở tại ${st.reqRep.toLocaleString('en-US')} Uy tín · ${formatNTD(st.reqMoney)} · ${st.reqWords} từ`}
+                  </div>
+                  <div class="archive-chapter-cta-row">
+                    ${
+                      unlocked
+                        ? `<span class="badge-pill" style="background:#1B7A56;color:#FFFDF7;font-size:11.5px;padding:3px 10px;">📖 Đọc Chương ${st.stage} →</span>`
+                        : `<span style="font-size:11.5px;font-weight:800;color:#64748B;">🔒 Chưa mở khoá</span>`
+                    }
+                  </div>
+                </button>
+                ${
+                  unlocked
+                    ? `<button type="button" data-archive-speak="${st.stage}" aria-label="Nghe Chương ${st.stage}" class="btn-3d btn-gold archive-speak-btn" title="Nghe giọng Đài Loan">🔊</button>`
+                    : ''
+                }
               </div>
             `;
           }).join('')}

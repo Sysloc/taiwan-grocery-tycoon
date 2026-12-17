@@ -1029,7 +1029,7 @@ export function renderShopScreen(container, callbacks) {
         ${inspectModalHtml}
 
         <!-- Compact Single-Row Shift Status, Speed Control Pill & Closing Grace Alert Bar -->
-        <div class="retro-card-sm flex-row-between" style="padding:6px 14px;flex-shrink:0;gap:8px;flex-wrap:nowrap;">
+        <div class="retro-card-sm flex-row-between shop-shift-bar" style="padding:6px 14px;flex-shrink:0;gap:8px;flex-wrap:nowrap;">
           <div class="hud-group" style="gap:6px;flex-wrap:nowrap;min-width:0;overflow:hidden;">
             <div style="display:flex;flex-direction:column;gap:2px;flex-shrink:0;">
               <span class="badge-pill" style="background:#1F2937;color:#F2B749;font-family:monospace;font-size:15px;padding:3px 12px;white-space:nowrap;">
